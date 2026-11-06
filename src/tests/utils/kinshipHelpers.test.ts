@@ -1,4 +1,4 @@
-/* eslint-disable max-lines-per-function, @typescript-eslint/no-unused-vars */
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import { describe, it, expect } from "vitest";
 import { computeKinship, type PersonNode } from "@/utils/kinshipHelpers";
 

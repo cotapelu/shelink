@@ -95,7 +95,6 @@ export function buildPersonRecord(person: GedcomPerson): string {
   return s;
 }
 
-// eslint-disable-next-line max-lines-per-function
 function determineSpouseRoles(pA: GedcomPerson, pB: GedcomPerson): { husb?: string; wife?: string } {
   return {
     husb: pA.gender === "male" ? pA.id : pB.gender === "male" ? pB.id : pA.id,

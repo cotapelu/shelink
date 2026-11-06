@@ -242,7 +242,7 @@ function handleCrossGenerationalTerms(
 
 
 
-// eslint-disable-next-line max-lines-per-function, max-statements
+// eslint-disable-next-line max-lines-per-function
 export function resolveBloodTerms(
   depthA: number,
   depthB: number,
