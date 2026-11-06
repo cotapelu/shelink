@@ -112,7 +112,7 @@ repo-root/
 6. **Prisma migration**: dùng `prisma migrate dev --create-only` tạo SQL để xem xét, rồi mới thực thi. Migration sản xuất dùng `prisma migrate deploy`.
 7. **Xóa file, sửa `.env`/CI, `git reset/rebase/push`, triển khai sản xuất** phải xin chủ sở hữu dự án trước (đường đỏ).
 8. **Tệp đính kèm** mặc định riêng tư trong `storage/`, tải qua API có xác thực, không lộ link công khai.
-
+9. **Cỡ hàm & tách JSX** (GOAL1 §3.1.1, quyết định 2026-11-06): hàm `.ts` ≤ **30** dòng; component `.tsx` ≤ **120** dòng (không tính dòng trống/comment). Khối markup > ~30 dòng thì tách JSX con. `complexity ≤10` + `max-statements ≤30` giữ nguyên — đây mới là gate an toàn thật. Khi tách, ưu tiên đọc/trace prop rõ ràng hơn đạt số; **cấm** tách theo kiểu nối `() => {}` cho handler để đạt số dòng (bài học AUTO-68).
 ---
 
 ## 6. Quyền hạn và kiểm toán
@@ -132,12 +132,13 @@ repo-root/
 ## 7. Lệnh xác thực (chạy mỗi lần sửa xong)
 
 ```bash
-npm run lint              # ESLint CLI
+npm run lint              # ESLint CLI — gate: 0 error (warning không chặn)
 npm run typecheck         # tsc --noEmit
 npm run prisma:validate   # Kiểm tra schema Prisma
 npm run build             # Build production (kiểm tra nghiêm ngặt nhất)
 ```
 
+> **Gate lint (2026-11-06)**: `no-unused-vars` hạ xuống **warning**; ngưỡng hàm ≤30 (`.ts`) / ≤120 (`.tsx`) — xem GOAL1 §3.1.1. Mục tiêu: **0 `error`**, warning giảm dần theo chu kỳ.
 Thay đổi UI còn: trong trình duyệt chạy "đường vàng" (luồng công việc điển hình), không chỉ nhìn type/build.
 
 Mỗi lần sửa còn phải xác nhận site cục bộ vẫn truy cập được: trước kiểm tra tiến trình lắng nghe cổng thuộc repo này, rồi mở `http://localhost:3000/login` hoặc trang liên quan. Nếu service đã dừng hoặc cổng không thuộc repo này, khôi phục/chuyển sang service đúng rồi xác thực lại trước khi giao hàng; không được chỉ báo cáo code validation pass.

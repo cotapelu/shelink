@@ -78,7 +78,7 @@
 | 11 | Unbounded Cache | Không TTL/eviction | TTL/LRU/giới hạn size |
 | 12 | Sync Rate Limiting | Giới hạn chặn luồng | Token/leaky bucket bất đồng bộ |
 
-**Ngưỡng**: hàm ≤20 dòng (nghiệp vụ) / ≤50 (UI); cyclomatic ≤10; lồng ≤3; không clone >5 dòng.
+**Ngưỡng** (GATE-LINT-1, 2026-11-06): hàm ≤30 dòng (`.ts`) / ≤120 dòng (`.tsx`, bỏ dòng trống/comment); markup > ~30 dòng tách JSX con; cyclomatic ≤10; lồng ≤3; không clone >5 dòng. *Trước đây: ≤20 / ≤50 — đổi sau khi đo, xem GOAL1 §3.1.1.*
 
 ## Vùng sửa tốn chi phí cao
 
@@ -158,6 +158,15 @@
 |---|---|---|
 | Select-vs-mapper drift | `getPersons` thiếu cột mà `mapPrismaPerson` (.toISOString) cần → /genealogy 500 toàn trang | Hằng số select + comment cảnh báo + regression test khóa field; nguyên tắc: mapper dùng `.toISOString()` thì select phải có Date |
 | God Object còn lại | `RelationshipManager.tsx` còn 3 arrow JSX 99/70/65 dòng + main 891 dòng/complexity 35; `procedure-content.tsx` 1357 dòng; `intake-sheet.tsx` ~1570 dòng | Chu kỳ AUTO-57: tách section JSX thành sub-component có props tường minh |
+
+## Sau AUTO-68/69 + GATE-LINT-1 (2026-11-06)
+
+| Vấn đề | Chi tiết | Cách khắc phục |
+|---|---|---|
+| **"Làm cho hết lint" làm mất hành vi** | Tách God Object rồi hard-code `open={false}` cho dialog AI, đánh rơi `reset()` form sau submit (lặp lại 2 lần), xoá nhầm `error=` trên field, và viết `removeParty/appendParty = () => {}` làm hỏng nút thêm/xoá bên | **Lint xanh KHÔNG chứng minh hành vi đúng.** Mỗi lần tách phải diff hành vi từng handler (guard/chuỗi sau submit/hiển thị lỗi/tương tác), rồi mới chạy gate |
+| **Metric đếm dòng sai mục tiêu** | Ngưỡng 20/50 sinh 704 lỗi nhưng chỉ 149 là `complexity` (gate thật); 139 lỗi `.tsx` gần như toàn bộ false positive do prop-drilling (1 dòng = 1 prop) | Đo đường cong trước khi nới gate; chọn 30/120 + `skipBlankLines/skipComments` → 460 lỗi; giữ nguyên `complexity` ≤10 (GOAL1 §3.1.1) |
+| **Tách để qua cổng gây tác hại** | Gộp props thành object `values`, cắt `IntakeTailSections` 87 dòng chỉ để đạt ngưỡng → giảm type safety, khó trace prop | Ưu tiên đọc/trace prop hơn đạt số; một component 90 dòng tường minh tốt hơn 3 wrapper mỏng 40 dòng |
+| **Đo lint bị nhiễu khi dùng `--ext` / shell glob** | `npx eslint src --ext .ts` cho 1934 lỗi (ảo) vì override miễn rule cho `*.test.ts` không còn áp dụng → con số vượt quá tổng thật (704) | Đo bằng `npx eslint src/` (không `--ext`) hoặc config tạm ngoài repo để giữ nguyên thứ tự override; luôn kiểm chứng chéo với `npm run lint` |
 
 ## Sau AUTO-57 (2026-10-31)
 

@@ -3,7 +3,7 @@
 **Mục tiêu**: Trừ "công cụ quản lý vụ án" thành **hệ điều hành quản trị** cho mọi công ty nhỏ, văn phòng dịch vụ độc lập (tư vấn, thiết kế, kế toán, marketing, thương mại nhỏ…): tiếp nhận → báo giá/hợp đồng → điều phối → theo dõi tiến độ → ghi chép tài chính → lưu trữ → xuất dữ liệu.
 **Bối cảnh**: Luồng nghiệp vụ V1 đã chạy; nền tảng (auth, RBAC, audit, storage, notification, workflow, seeder) đã có. Thiếu toàn bộ mảng thương mại – tài chính sâu – vận hành nội bộ – cổng khách hàng – tích hợp.
 **Cách dùng**: mỗi task có ID `TD-<domain><số>`, ưu tiên P0→P3, công lượng ngày-dev. Khi làm 1 task: sửa PRD/DATA-MODEL trước (§5.1 AGENTS.md), rồi Data→Types→Server Action→UI→Test.
-**Cập nhật lần cuối**: 2026-10-24 (AUTO-38).
+**Cập nhật lần cuối**: 2026-11-06 (GATE-LINT-1).
 
 ---
 
@@ -181,6 +181,8 @@
 - **Giai đoạn 4 — "Mở rộng" (P3)**: TD-D7, TD-D8, TD-E4, TD-F7, TD-H5.
 
 **Nguyên tắc ưu tiên khi thay đổi**: vi phạm cổng chất lượng & bảo mật luôn nhảy hàng trước task tính năng (GOAL.md §2.2). Không bắt đầu task mới khi lint/typecheck/test đang đỏ.
+
+**Gate lint (GATE-LINT-1, 2026-11-06)**: hàm ≤30 (`.ts`) / ≤120 (`.tsx`, bỏ dòng trống/comment); `complexity` ≤10 và `max-statements` ≤30 giữ nguyên; `no-unused-vars` là warning. Full lỗi hiện tại: 460 (trước nới gate: 704). **Ưu tiên tiếp theo là 149 lỗi `complexity` + 47 file >300 dòng + 5 parse** — không phải "hàm dài" ở UI. Chi tiết: `GOAL1.md` §3.1.1.
 
 ---
 

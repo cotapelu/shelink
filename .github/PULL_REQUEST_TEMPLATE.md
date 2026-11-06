@@ -54,11 +54,13 @@
 - [ ] ADR written for architectural decisions (if applicable)
 
 **Code Quality**
-- [ ] Functions ≤20 lines (split if longer)
+- [ ] Functions ≤30 lines (`.ts`) / components ≤120 lines (`.tsx`, excl. blank & comment) — see `GOAL1.md` §3.1.1
+- [ ] Markup blocks > ~30 lines split into child JSX components
 - [ ] Cyclomatic complexity ≤10
 - [ ] No duplicated code (>5 lines)
 - [ ] No unused imports/code
 - [ ] Match existing code style
+- [ ] Refactoring: behaviour diffed per handler (not just lint green) — lesson AUTO-68
 
 ## Self-Score (out of 100)
 

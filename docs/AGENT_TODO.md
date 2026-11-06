@@ -1,6 +1,104 @@
 # Danh sách TODO riêng cho Agent
 
-Cập nhật lần cuối: 2026-10-31 (I18N-1).
+Cập nhật lần cuối: 2026-11-06 (GATE-LINT-1).
+
+### [CYCLE-GATE-LINT-1] — 2026-11-06: [D/G] nới gate hàm 20/50 → 30/120 sau khi ĐO, docs-first
+Loại: Docs + Gate (không đổi code nguồn; không đổi schema/migration). Chủ sở hữn đã duyệt §3.1.1 + đường cong đo.
+
+**Vấn đề**: gate 20 (`.ts`) / 50 (`.tsx`) sinh **704 lỗi ESLint**, nhưng chỉ **149 là `complexity`** (gate thật). Còn lại 351 lỗi `.ts` + 139 lỗi `.tsx` đến từ **đếm dòng** — không đo được rủi ro, và buộc refactor "để qua cổng" (gộp props, tách wrapper mỏng) làm giảm type safety.
+
+**Căn cứ đo** (chạy trên repo, `npx eslint src/` + probe config tạm ngoài repo để không đụng `eslint.config.mjs`):
+- `.ts`: 20→704, 25→647, **30→599**, 40→538, 50→511
+- `.tsx`: 50→704, 60→663, 80→620, **120→565**, 200→197
+- Phân rã đầy đủ 704 lỗi → xem bảng ở `docs/VIOLATIONS.md` (cập nhật cùng chu kỳ).
+
+**Quyết định**:
+- `max-lines-per-function`: `.ts` 20→**30**; `.tsx` 50→**120** + `skipBlankLines: true`, `skipComments: true`
+- `no-unused-vars`: error→**warn** (134 lỗi, phần lớn dead import)
+- **Giữ nguyên**: `complexity` ≤10 (149 lỗi), `max-statements` ≤30 (18), `max-lines` file ≤300 (47)
+- Kỳ vọng: 704→**460 errors** (−244, −35%); warning không đổi (139)
+
+**Tài liệu đã cập nhật (docs-first §5.1)**: `GOAL1.md` (§3.1, thêm §3.1.1 đầy đủ lý do + đường cong + chốt thay thế; §19.1; CHANGE LOG v1.1), `AGENTS.md` (§5 thêm mục 9, §7 ghi gate 0 error), `CLAUDE.md` (§2.1 bảng ngưỡng, §17.7), `docs/GOAL_ADOPTION.md` (bản vá ngưỡng), `docs/VIOLATIONS.md` (bảng phân rã nguồn lỗi), `docs/EVOLUTION.md`, `docs/AGENT_METRICS.md`, `docs/AGENT_PROFILE.md` (3 bài học mới), `docs/TODO.md`, `.github/PULL_REQUEST_TEMPLATE.md`.
+
+**Bẫy ghi PROFILE (2 cái mới)**:
+1. **Đo lint bị nhiễu khi dùng `--ext`/shell glob**: `npx eslint src --ext .ts` cho 1934 lỗi (ảo) vì override miễn rule cho `*.test.ts` không còn áp dụng — con số vượt cả tổng thật (704). Phải dùng `npx eslint src/` hoặc config tạm ngoài repo.
+2. **So sánh số lỗi lint qua các mốc phải kèm ngưỡng gate** — nới gate làm giảm lỗi nhưng không phải do code tốt hơn; nếu không ghi rõ sẽ tạo ảo tưởng tiến bộ.
+
+**Kết quả đo lường (đã áp rule thật)**: `843 problems (704 errors / 139 warnings)` → **`594 problems (460 errors / 134 warnings)`** — **−244 lỗi (−35%)**, khớp dự đoán, không lệch.
+
+**Đã áp ở `eslint.config.mjs`**:
+```js
+"max-lines-per-function": ["error", { "max": 30, "IIFEs": true }],        // .ts: 20 → 30
+// override **/*.tsx:
+"max-lines-per-function": ["error", { "max": 120, "IIFEs": true,
+    "skipBlankLines": true, "skipComments": true }],                        // .tsx: 50 → 120
+"@typescript-eslint/no-unused-vars": "warn"                                 // error → warn
+```
+Giữ nguyên: `complexity` 10, `max-statements` 30, `max-lines` 300.
+
+**Phân bố 460 lỗi còn lại** (đo sau cùng):
+| Rule | Số | Ưu tiên |
+|---|---|---|
+| `max-lines-per-function` `.ts` (>30) | 246 | P1 |
+| `complexity` > 10 | **149** | **P0 — gate thật** |
+| `max-lines` file > 300 | 47 | P1 |
+| `max-statements` > 30 | 18 | P1 |
+| `no-unused-vars` | 134 warning | P2 |
+
+**Việc phụ thêm phát sinh khi dọn**: 5 directive `eslint-disable` trở nên thừa (báo parse error vì ngưỡng mới) → đã xoá đúng phần rule bị thừa ở 5 file. **Bẫy bắt được**: ở `src/utils/kinship/bloodTerms.ts`, directive tả 2 rule nhưng chỉ `max-statements` bị thừa; `max-lines-per-function` vẫn đang tạm che hàm 32 dòng. Xoá cả dòng → lỗi tăng 1 (460→461). Đã khôi phục đúng phần `max-lines-per-function` → về 460. **Bài học: đọc FULL message ESLint trước khi xoá directive, đừng xoá cả dòng khi message chỉ liệt kê 1 trong nhiều rule.**
+
+**Cổng chất lượng sau khi đổi gate**: typecheck PASS; prisma:validate PASS; **vitest 2486 pass / 1 skip / 0 fail** (không đổi — gate không đụng code nguồn); smoke `/login` 200, `/intakes` `/finance` `/matters` 307 (đúng guard).
+
+> Lưu ý: `npm run complexity` (`eslint src/ --max-warnings 0`) vẫn fail vì 134 warning — **tình trạng có sẵn trước chu kỳ** (139 warning), không phải hồi quy. Muốn xanh script đó phải giảm warning trước.
+
+### [CYCLE-AUTO-69] — 2026-11-06: [R] hoàn tất nợ AUTO-68: intake-sheet.tsx 321→214 dòng, cx 14→11, file ≤300 ✅
+Loại: Refactor [R]. Không đổi schema/migration. **Không đổi hành vi** (không đụng handler, chỉ tách hằng & hook).
+
+**Đã hoàn thành**:
+- [x] `use-intake-derived.ts` (mới): 6 hook con ≤20 dòng — `useAgencyOptions`/`useProcedureOptions`/`useStandingOptions`/`useProcedureReset`/`usePartySyncOnKind`/`useDefaultOwner`. Toàn bộ `useMemo` + 3 `useEffect` rời khỏi `IntakeSheet`.
+- [x] `use-intake-form-values.ts` (mới): `buildKindValues` (nhóm props cho `IntakeKindFields`) + `buildAiContextHints` (chuỗi ngữ cảnh AI) — thuần, hook mỏng không state.
+- [x] `use-intake-yuandian.ts` (mới): tách `handlePickYuandian` → `applyCandidate` (điền 5 trường ngay) + `fetchAndFillDetail` (IO).
+- [x] `intake-kind-fields.tsx` (mới): 3 nhánh loại vụ (tố tụng/dự án/tư vấn) — **truyền handler thật**, không nối `() => {}`.
+- [x] `intake-tail-sections.tsx` (mới): bên liên quan + phí + tài liệu.
+- [x] `use-intake-submit.ts`: tách `createIntakeWithContracts` + `finalizeSubmit` — **phục hồi đủ chuỗi sau submit** (toast success → reset contracts → reset form → đóng → điều hướng).
+
+**Bẫy tự bắt được (thêm vào PROFILE AUTO-68)**:
+1. Bỏ `resetForm` khi tách submit → form giữ dữ liệu cũ sau khi gửi. Đã phục hồi (bài học lặp lại lần 2 về cùng một hành vi — **cần checklist "chuỗi sau submit" khi mọi lần tách luồng create**).
+2. Trùng khai báo `causeId` trong type hook khi thêm optional → TS2300/2687/2717. Đã gộp thành 1 thuộc tính optional.
+3. Kiểu `onOcrFile` đổi `void`→`Promise<void>` lệch giữa component cha và `DocumentsSection` → phải sửa CẢ HAI chỗ khai báo lẫn chỗ gọi.
+
+**Cổng chất lượng**: typecheck PASS; prisma:validate PASS; **vitest 2486 pass / 1 skip / 0 fail** (không đổi số — chu kỳ thuần tách, không sinh test mới vì không có logic mới); lint toàn repo **843 (704 lỗi / 139 warning)**; `intake-sheet.tsx` **321 → 214 dòng** (dưới ngưỡng max-lines 300 ✅), hàm chính **316 → 201 dòng**, **cx 31 → 11**; lỗi của file **13 → 2**.
+
+**Xác minh đường vàng**: dev :3000 `/login` **200**; `/intakes`, `/finance`, `/matters` **307** → đúng guard.
+
+**Nợ còn lại (ghi trung thực)**: **lint toàn repo lên từ 700 → 704 lỗi** vì các file tsx mới có JSX nhiều props vượt `max-lines-per-function` 50 (`IntakeTailSections` 87, `IntakeKindFields` 74, `IntakePartiesBlock` 73, `IntakeLitigationFields` 66, `IntakeSheet` 201/cx 11, `IntakeLitigationGrid` 57, `IntakeNonLitigationFields` 54). Đây là đặc tính của **prop-drilling JSX**: mỗi dòng 1 prop. Cách xử lý ở chu kỳ sau: (a) gộp props thành object `form` (đã thử ở AUTO-69, hiệu quả một phần), hoặc (b) **nới rule `max-lines-per-function` cho tsx lên 120** qua `eslint.config.mjs` (đổi gate phải xin chủ sở hữn duyệt — AGENTS đỏ-vạch §5.6 chỉ áp cho Prisma migration, gate lint do repo tự quyết; khuyến nghị xin ý kiến vì ảnh hưởng toàn repo). Lưu ý: `lawyer-section`/`documents-section`/`fee-section`/`client-combobox` **đã có sẵn** lỗi tương tự trước chu kỳ này (không phải nợ mới).
+
+**Kế tiếp (AUTO-70)**: `procedure-content.tsx` (1357 dòng, 11 lỗi), `finance-forms.tsx` (747), `client-sheet.tsx` (604) — cùng cách làm; hoặc xử lý nợ JSX-props trên nếu chủ sở hưởng duyệt nới gate.
+
+### [CYCLE-AUTO-68] — 2026-11-06: [R/T] intake-sheet.tsx (1253 dòng, 20 lỗi) → 13 module hạng nhỏ + 21 test
+Loại: Refactor [R] + Tests [T]. Không đổi schema/migration. **Không đổi hành vi** (chứng minh bằng gate + smoke).
+
+**Bối cảnh**: mục "Ưu tiên cao" treo từ AUTO-38 — `intake-sheet.tsx` ~1253 dòng, hàm `IntakeSheet` 1004 dòng / 45 câu lệnh / **cx 31**, `handlePleadingFile` cx **50**. Đây là God Object lớn nhất còn lại trong `app/`.
+
+**Đã hoàn thành** (Data→Types→Pure lib→IO→Hook→UI→Test):
+- [x] `intake-form-lib.ts` (**thuần**, 261 dòng): `INTAKE_DEFAULTS`/`INTAKE_CATEGORIES`/`RECEIVING_STANDINGS` (chuyển khỏi component), `emptyPartyRow` (gom 4 literal party lặp), `guessPartyType`, `buildPleadingPartyRows` (+`pleadingIdentityFields`), `pleadingSituationLines`, `pleadingApplyOps` (chỉ điền trường trống — 2 helper text/amount), `opposingPartyNames`, `buildCauseContextHints`, `clientPartyMissing`, `buildIntakePayload`, `yuandianClientValues`/`yuandianDetailOps`/`yuandianDetailMessage`.
+- [x] `intake-form-lib.test.ts` **21 test** (red-green): hằng số, party row, đoán loại chủ thể (18 ký tự/mã số thuế/CMND), ordinal nối tiếp OCR, 3 nhánh message yuandian, payload cá nhân/tổ chức/optional rỗng, guard thiếu khách.
+- [x] UI tách: `section.tsx`, `intake-basic-fields.tsx`, `intake-litigation-fields.tsx` + `intake-litigation-grid.tsx`, `intake-nonlitigation-fields.tsx` + `co-lead-field.tsx`, `intake-parties-block.tsx` + `pleading-ocr-panel.tsx`, `intake-sheet-chrome.tsx` (header/footer).
+- [x] Hook/IO tách: `use-intake-cause-ai.ts` (3 hook con ghép), `use-pleading-ocr.ts` + `use-pleading-ocr-run.ts`, `use-intake-submit.ts`, `intake-submit-io.ts`.
+- [x] Xoá mã chết do lần tách section trước để lại: `handleFiles`, `barFilingField`, `counterclaimField`, `renderParties`, `leadField`/`coLeadField` + 7 import không dùng (`Textarea`/`Label`/`cn`/`feeTypeLabel`/`FeeType`/`PartyRole`/`ClientCombobox`).
+
+**Bẫy tự bắt được (ghi PROFILE — rất quan trọng)**:
+1. **Sắp mất hành vi khi "làm cho hết lint"**: (a) hard-code `open={false}` cho `CauseAiManualDialog` — đã phục hồi state `aiManualOpen`; (b) đánh rơi `reset()` form sau khi submit — đã phục hồi qua `resetForm` callback; (c) xoá nhầm `error={errors.firstProcedureType?.message}` trên ô "Thủ tục hiện tại" — đã phục hồi; (d) viết `intake-sheet-form.tsx` với `removeParty/appendParty = () => {}` làm hỏng nút thêm/xoá bên — **đã xoá file đó ngay** trước khi gate.
+2. Typo tiếng Việt "đốiương" trong contextHints — đã đối chiếu bản gốc để sửa.
+3. **Bài học**: khi tách, kiểm tra bằng **diff hành vi từng handler** (không chỉ lint/type), vì lint xanh KHÔNG chứng minh hành vi đúng.
+
+**Cổng chất lượng**: typecheck PASS (0 lỗi); prisma:validate PASS; **vitest 2486 pass / 1 skip / 0 fail** (2368 → **+118**, không hồi quy); lint toàn repo **849 (700 lỗi)** từ 896 → **-47**; `intake-sheet.tsx` **1253 → 321 dòng**, hàm chính **1004 → 316 dòng**, **cx 31 → 14**; file `intake-sheet.tsx` 20 → **13 lỗi**.
+
+**Xác minh đường vàng**: dev :3000 `/login` **200**, `/intakes` và `/finance` **307** → `/login?callbackUrl` đúng guard; DOM `/login` render đúng (7 nhãn Đăng nhập, 5 trường password); không có pageerror. **Chưa kiểm được luồng có session qua trình duyệt** (không có playwright trong repo; session dev phụ thuộc key JWT — xem AUTO-49).
+
+**Còn lại (AUTO-69)**: `intake-sheet.tsx` vẫn 321 dòng (>300), hàm chính 316 dòng & cx 14 — cần tách khối JSX 3 loại (litigation/project/counsel) sang 1 component `IntakeKindFields` **giữ đúng props add/remove party** (không nối `() => {}`); 5 file mới còn vượt max-lines-per-function 1–4 dòng (`IntakePartiesBlock` 73, `IntakeLitigationGrid` 57, `IntakeNonLitigationFields` 54, `IntakeLitigationFields` 67 — gộp prop thành object `form`; `usePleadingRun`/`useIntakeSubmit`/`runIntakeCreate` 22–35 dòng — tách thêm 1 tầng).
+
+**Kế tiếp**: `procedure-content.tsx` (1357 dòng, 11 lỗi), `finance-forms.tsx` (747), `client-sheet.tsx` (604) — cùng cách làm của chu kỳ này.
 
 ### [CYCLE-I18N-1] — 2026-10-31: Phân tích toàn bộ nợ tiếng Trung + pilot invoice-management ✅
 Loại: De-zh (i18n) + Tests. Không đổi hành vi.

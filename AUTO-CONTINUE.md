@@ -466,7 +466,8 @@ Nếu task phức tạp (>8h ước tính), tự động:
 ## QUALITY GATE EMBEDDED (Non-negotiable)
 
 Mọi code change phải pass:
-- Functions ≤20 lines
+- Functions ≤30 lines (`.ts`) / ≤120 lines (`.tsx`, excl. blank & comment) — xem GOAL1.md §3.1.1
+- Markup > ~30 dòng thì tách JSX con; ưu tiên đọc/trace prop hơn đạt số
 - Complexity ≤10
 - No 5+ duplicates
 - Error handling 100% (all public)

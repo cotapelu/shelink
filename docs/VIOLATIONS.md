@@ -6,6 +6,25 @@
 
 ---
 
+## Cập nhật 2026-11-06 (GATE-LINT-1) — phân rã nguồn lỗi lint
+
+Đo bằng `npx eslint src/`. Ngưỡng gate lúc đo: `.ts` ≤20, `.tsx` ≤50.
+
+| Rule | Số lỗi (gate cũ) | Ngưỡng mới | Lỗi còn lại | Xếp hạng |
+|---|---|---|---|---|
+| `complexity` > 10 | 149 | 10 (giữ) | **149** | P0 — gate thật, đo nhánh |
+| `max-lines-per-function` `.ts` | 351 | 30 | **246** | P1 — hỗn hợp oan/đúng |
+| `max-lines-per-function` `.tsx` | 139 | 120 + skip | **0** | P3 — gần như toàn bộ false positive |
+| `no-unused-vars` | 134 | warn | 134 warning | P2 — chuyển sang warning |
+| `max-lines` file > 300 | 47 | 300 (giữ) | **47** | P1 — bắt God File |
+| `max-statements` > 30 | 18 | 30 (giữ) | **18** | P1 |
+| parse errors (directive `eslint-disable` thừa) | 5 | — | **0** (đã dọn 5 file) | P0 — lỗi thật |
+| **Tổng** | **704 errors / 139 warning** | | **460 errors / 134 warning** | −244 lỗi (−35%) |
+
+**Kết luận ưu tiên**: không còn đuổi theo "hàm dài" ở UI (đã loại bằng ngưỡng 120 — 139 → 0). Việc đáng làm tiếp là **149 `complexity` + 247 lỗi đo dòng `.ts` + 47 file quá dài** — đó là chỗ rủi ro thật. Chi tiết: `GOAL1.md` §3.1.1, `docs/GOAL_ADOPTION.md`.
+
+---
+
 ## Tổng hợp
 
 | Loại | Số lượng | Phân bố mức độ |

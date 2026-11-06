@@ -17,14 +17,16 @@
 | Phủ dòng | 80.16% | ≥80% | ✅ |
 | Độ phức tạp cyclomatic TB | ~10 (dự) | ≤10 | → |
 | Vi phạm phức tạp (>10) | ~200** | 0 | ↘️ |
-| Hàm >20 dòng | ~60*** | 0 | ↘️ |
+| Hàm >30 dòng (`.ts`) / >120 dòng (`.tsx`) | ~460 lỗi đo dòng (sau nới gate GATE-LINT-1) | 0 | ↘️ |
 | Trùng lặp | 0% (0 clone) | <5% | ✅ |
 | Tốc độ tiến hoá | 7 (ngày hiện tại) | ≥10/tuần | → |
-| Nợ kỹ thuật (lỗi lint) | 940 problems (788 lỗi, 152 warning) | 0 | ↘️ |
+| Nợ kỹ thuật (lỗi lint) | 594 problems (460 lỗi, 134 warning) — sau GATE-LINT-1 | 0 | ↘️ |
+
+> **GATE-LINT-1 (2026-11-06)**: ngưỡng hàm đổi từ ≤20 (`.ts`) / ≤50 (`.tsx`) thành ≤30 / ≤120 (+bỏ dòng trống/comment); `no-unused-vars` error→warn. Trước đó: 843 problems (704 lỗi). Căn cứ đo: `GOAL1.md` §3.1.1. Lưu ý **so sánh số lỗi lint giữa các mốc phải kèm ngưỡng gate** — nới gate làm giảm lỗi nhưng không phải do code tốt hơn.
 
 \* Health theo công thức GOAL: (phủ%×0.3)+((1-avgC/20)×0.3)+(tests/1000×0.2)+((1-dup%)×0.2)
 \** Số vi phạm lấy từ ESLint (`max-lines-per-function`, `max-statements`). Số complexity thực chờ audit rà.
-\** Ghi chú: ngưỡng complexity cập nhật 2025-07-09: hàm ≤20 dòng, cyclomatic ≤10 (trước ≤30).
+\** Ghi chú: ngưỡng complexity cập nhật 2025-07-09: hàm ≤20 dòng, cyclomatic ≤10 (trước ≤30). **Sau đó GATE-LINT-1 (2026-11-06) đổi thành ≤30 (`.ts`) / ≤120 (`.tsx`) — xem §3.1.1 GOAL1.md.**
 
 ---
 

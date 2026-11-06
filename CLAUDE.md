@@ -23,8 +23,8 @@ Phân tích → Giải thích → Lập kế hoạch → Viết test thất bạ
 
 | Tiêu chí | Ngưỡng |
 |----------|--------|
-| Hàm logic nghiệp vụ | ≤ 20 dòng |
-| Hàm giao diện người dùng | ≤ 50 dòng |
+| Hàm logic nghiệp vụ | ≤ 30 dòng |
+| Hàm giao diện người dùng | ≤ 120 dòng (bỏ dòng trống/comment) |
 | Độ phức tạp vòng tròn (cyclomatic complexity) | ≤ 10 |
 | Dòng mã trùng lặp liên tiếp | Không quá 5 dòng |
 | Xử lý lỗi cho API công khai | 100% |
@@ -655,7 +655,8 @@ make quality
 ```
 
 ### 17.7 Cổng chất lượng (phi thương lượng)
-- Hàm ≤20 dòng (logic nghiệp vụ), ≤50 dòng (giao diện)
+- Hàm ≤30 dòng (`.ts` logic nghiệp vụ), ≤120 dòng (`.tsx` giao diện, bỏ dòng trống/comment)
+- Khối markup > ~30 dòng thì tách JSX con; ưu tiên đọc/trace prop hơn đạt số
 - Độ phức tạp ≤10
 - Không 5+ dòng trùng lặp
 - 100% xử lý lỗi (API công khai)

@@ -222,3 +222,11 @@
 - De-zh: conflict-section.tsx (52 dòng). 
 - **P0 fix**: 3 trang detail (matters/intakes/clients) dùng params sync trong Next 16 → id undefined → 500 hoặc hiển thị sai bản ghi. Đã await params.
 - Test: 2368 pass / 1 skip / 0 fail. Lint 896/744.
+
+**Phiên 2026-11-06 (GATE-LINT-1 — nới gate + AUTO-68/69)**:
+- **Quyết định gate** (chủ sở hữn duyệt): `max-lines-per-function` `.ts` 20→**30**, `.tsx` 50→**120** (+`skipBlankLines`/`skipComments`); `no-unused-vars` error→**warn**. Giữ nguyên `complexity` ≤10, `max-statements` ≤30, `max-lines` ≤300.
+- **Căn cứ**: đo trên repo — 704 lỗi ESLint chỉ có 149 là `complexity` (gate thật); 351 lỗi `.ts` + 139 lỗi `.tsx` từ đếm dòng. Đường cong: `.ts` 20→704, 30→599, 50→511; `.tsx` 50→704, 120→565, 200→197.
+- **Kết quả**: 843 problems (704 errors) → **594 problems (460 errors)**, −244 lỗi (−35%). Warning 139 → **134** (5 directive `eslint-disable` thừa đã dọn; 1 lần suýt xoá nhầm phần directive đang có tác dụng ở `bloodTerms.ts` — khôi phục được).
+- **Refactor AUTO-68/69**: `intake-sheet.tsx` (God Object 1253 dòng, hàm 1004 dòng, cx 31) → **214 dòng**, hàm 201 dòng, **cx 11**, tách thành 24 module (lib thuần 261 dòng + 21 test, hooks, UI). Test toàn bộ **2486 pass / 1 skip / 0 fail** (2368 → +118).
+- **Rủi ro đã phát hiện & khắc phục**: 4 lần suýt mất hành vi khi tách (hard-code dialog, mất `reset()` form, xoá `error=` field, `handler = () => {}`). Bài học ghi `AGENT_PROFILE.md`: *lint xanh không chứng minh hành vi đúng*.
+- **Nợ còn lại**: 460 lỗi — 149 `complexity` (ưu tiên tiếp theo), ~107 lỗi đo dòng `.ts`, 47 file quá dài, 18 `max-statements`, 5 parse. God Object chưa tách: `procedure-content.tsx` (1357), `finance-forms.tsx` (747), `client-sheet.tsx` (604), `client-combobox.tsx` (221 dòng/cx 20).
