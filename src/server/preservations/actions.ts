@@ -21,7 +21,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma, type GuaranteeType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth/session";
 import { audit } from "@/server/audit";
@@ -205,10 +205,75 @@ export async function createPreservation(input: z.infer<typeof preservationCreat
   return { ok: true, id: created.id };
 }
 
+/**
+ * Đuôi chung cho mọi thao tác ghi bảo toàn: ghi audit + revalidate (CYCLE-AUTO-77).
+ * Trước đây 5 chỗ lặp lại y hệt khối audit({...}) + 2 revalidatePath.
+ */
+async function finishPreservationWrite(
+  userId: string,
+  action: string,
+  targetId: string,
+  matterId: string | null | undefined,
+  detail?: Record<string, unknown>
+) {
+  await audit({ userId, action, targetType: "Preservation", targetId, detail });
+  revalidatePath("/preservation");
+  if (matterId) revalidatePath(`/matters/${matterId}`);
+}
+
+/** Dựng phần "chỉ thị cập nhật" cho bản ghi bảo toàn — THUẦN (CYCLE-AUTO-77).
+ * Chỉ đưa field nào client thực sự gửi lên (khác undefined), giống Prisma semantics.
+ * Các trường chuỗi rỗng sau trim → null (đúng hành vi gốc `?.trim() || null`).
+ */
+const PRESERVATION_TEXT_FIELDS = ["court", "rulingNumber", "propertyDetail", "note"] as const;
+
+function buildPreservationPatch(data: {
+  amount?: number | null;
+  matterId?: string | null;
+  ownerId?: string | null;
+  guaranteeType?: GuaranteeType | null;
+  court?: string | null;
+  rulingNumber?: string | null;
+  propertyDetail?: string | null;
+  note?: string | null;
+  [k: string]: unknown;
+}): Prisma.PreservationUpdateInput {
+  const patch: Prisma.PreservationUpdateInput = {};
+
+  // Trường chuỗi: rỗng sau trim → null
+  for (const f of PRESERVATION_TEXT_FIELDS) {
+    if (data[f] !== undefined) patch[f] = (data[f] as string | null)?.trim() || null;
+  }
+
+  // Số tiền: có giá trị → Decimal, không → null
+  if (data.amount !== undefined) {
+    patch.amount = data.amount != null ? new Prisma.Decimal(data.amount) : null;
+  }
+
+  // Quan hệ + enum: có id/giá trị → connect, rỗng → disconnect/null
+  applyPreservationRelations(patch, data);
+  if (data.guaranteeType !== undefined) patch.guaranteeType = data.guaranteeType ?? null;
+
+  return patch;
+}
+
+/** Gắn connect/disconnect cho 2 quan hệ matter/owner (null/empty → ngắt liên kết) */
+function applyPreservationRelations(
+  patch: Prisma.PreservationUpdateInput,
+  data: { matterId?: string | null; ownerId?: string | null }
+) {
+  if (data.matterId !== undefined) {
+    patch.matter = data.matterId ? { connect: { id: data.matterId } } : { disconnect: true };
+  }
+  if (data.ownerId !== undefined) {
+    patch.owner = data.ownerId ? { connect: { id: data.ownerId } } : { disconnect: true };
+  }
+}
+
 export async function updatePreservation(input: z.infer<typeof preservationUpdateSchema>) {
   const session = await requireSession();
   const data = preservationUpdateSchema.parse(input);
-  const { id, amount, matterId, court, rulingNumber, propertyDetail, note, ownerId, guaranteeType, ...rest } = data;
+  const { id, matterId, ...rest } = data;
 
   const existing = await prisma.preservation.findUnique({
     where: { id },
@@ -219,42 +284,26 @@ export async function updatePreservation(input: z.infer<typeof preservationUpdat
     await assertCanAssociateMatter(session.user.id, existing.matterId);
     await assertMatterWritable(existing.matterId);
   }
-  if (matterId !== undefined && matterId !== existing.matterId) {
-    if (matterId) {
-      await assertCanAssociateMatter(session.user.id, matterId);
-      await assertMatterWritable(matterId);
-    }
+  // Đổi liên kết vụ án: chỉ cần kiểm tra khi thực sự đổi sang một vụ án khác
+  if (matterId !== undefined && matterId !== existing.matterId && matterId) {
+    await assertCanAssociateMatter(session.user.id, matterId);
+    await assertMatterWritable(matterId);
   }
 
   if (rest.startDate && rest.expiryDate && rest.expiryDate <= rest.startDate) {
     throw new Error("Ngày đến hạn phải sau ngày có hiệu lực");
   }
 
-  const patch: Prisma.PreservationUpdateInput = { ...rest };
-  if (amount !== undefined) patch.amount = amount != null ? new Prisma.Decimal(amount) : null;
-  if (matterId !== undefined) {
-    patch.matter = matterId ? { connect: { id: matterId } } : { disconnect: true };
-  }
-  if (ownerId !== undefined) {
-    patch.owner = ownerId ? { connect: { id: ownerId } } : { disconnect: true };
-  }
-  if (court !== undefined) patch.court = court?.trim() || null;
-  if (rulingNumber !== undefined) patch.rulingNumber = rulingNumber?.trim() || null;
-  if (propertyDetail !== undefined) patch.propertyDetail = propertyDetail?.trim() || null;
-  if (note !== undefined) patch.note = note?.trim() || null;
-  if (guaranteeType !== undefined) patch.guaranteeType = guaranteeType ?? null;
+  const patch: Prisma.PreservationUpdateInput = { ...rest, ...buildPreservationPatch(data) };
 
   await prisma.preservation.update({ where: { id }, data: patch });
 
-  await audit({
-    userId: session.user.id,
-    action: "PRESERVATION_UPDATE",
-    targetType: "Preservation",
-    targetId: id
-  });
-
-  revalidatePath("/preservation");
-  if (existing.matterId) revalidatePath(`/matters/${existing.matterId}`);
+  await finishPreservationWrite(
+    session.user.id,
+    "PRESERVATION_UPDATE",
+    id,
+    existing.matterId
+  );
   return { ok: true };
 }
 
@@ -332,16 +381,13 @@ export async function liftPreservation(input: z.infer<typeof preservationLiftSch
     }
   });
 
-  await audit({
-    userId: session.user.id,
-    action: "PRESERVATION_LIFT",
-    targetType: "Preservation",
-    targetId: data.id,
-    detail: { note: data.note }
-  });
-
-  revalidatePath("/preservation");
-  if (pres.matterId) revalidatePath(`/matters/${pres.matterId}`);
+  await finishPreservationWrite(
+    session.user.id,
+    "PRESERVATION_LIFT",
+    data.id,
+    pres.matterId,
+    { note: data.note }
+  );
   return { ok: true };
 }
 
