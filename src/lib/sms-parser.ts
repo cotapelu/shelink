@@ -216,135 +216,113 @@ function summarize(text: string): string {
 }
 
 // ━━━ Điểm vào chính ━━━
-export function parseSms(text: string): ParsedSms {
-  const result: ParsedSms = {
-    smsType: classifyType(text),
-    caseNumbers: [],
-    court: null,
-    dates: [],
-    hearingDate: null,
-    filingDate: null,
-    judgmentDate: null,
-    appealDeadline: null,
-    courtRoom: null,
-    judge: null,
-    clerk: null,
-    phones: [],
-    amounts: [],
-    urls: [],
-    platforms: [],
-    summary: summarize(text)
-  };
-
-  // Số vụ án
-  for (const pat of PAT_CASE_NUMBER) {
+/** Gom tất cả khớp của nhiều regex, khử trùng */
+export function collectMatches(text: string, patterns: RegExp[]): string[] {
+  const out: string[] = [];
+  for (const pat of patterns) {
     const ms = text.match(pat);
-    if (ms) result.caseNumbers.push(...ms);
+    if (ms) out.push(...ms);
   }
-  result.caseNumbers = uniq(result.caseNumbers);
+  return uniq(out);
+}
 
-  // Tòa án (theo thứ tự ưu tiên, khớp với cái hiệu lực đầu tiên)
+/** Khớp đầu tiên thỏa mãn trong danh sách regex */
+export function firstMatch(text: string, patterns: RegExp[]): RegExpMatchArray | null {
+  for (const pat of patterns) {
+    const m = text.match(pat);
+    if (m) return m;
+  }
+  return null;
+}
+
+/** Số vụ án (đã khử trùng) */
+function extractCaseNumbers(text: string): string[] {
+  return collectMatches(text, PAT_CASE_NUMBER);
+}
+
+/**
+ * Tòa án: lấy cái hiệu lực ĐẦU TIÊN (kết thúc bằng 法院/仲裁院/仲裁委员会)
+ * sau khi lo nhiễu tiền tố. Không khớp → null.
+ */
+export function extractCourt(text: string): string | null {
   for (const pat of PAT_COURT) {
     const m = text.match(pat);
-    if (m) {
-      const raw = m[1] ?? m[0];
-      const cleaned = stripPrefixNoise(raw);
-      if (
-        cleaned &&
-        (cleaned.endsWith("法院") || cleaned.endsWith("仲裁院") || cleaned.endsWith("仲裁委员会"))
-      ) {
-        result.court = cleaned;
-        break;
-      }
+    if (!m) continue;
+    const cleaned = stripPrefixNoise(m[1] ?? m[0]);
+    if (cleaned && (cleaned.endsWith("法院") || cleaned.endsWith("仲裁院") || cleaned.endsWith("仲裁委员会"))) {
+      return cleaned;
     }
   }
+  return null;
+}
 
-  // Ngày tháng
-  for (const pat of PAT_DATETIME) {
-    const ms = text.match(pat);
-    if (ms) result.dates.push(...ms);
-  }
-  result.dates = uniq(result.dates);
-  result.hearingDate = pickHearingDate(result.dates);
+/** Ngày tháng + ngày mở phiên (suy ra từ danh sách ngày) */
+function extractDates(text: string): { dates: string[]; hearingDate: string | null } {
+  const dates = collectMatches(text, PAT_DATETIME);
+  return { dates, hearingDate: pickHearingDate(dates) };
+}
 
-  // URL + Nền tảng
-  for (const pat of PAT_URLS) {
-    const ms = text.match(pat);
-    if (ms) result.urls.push(...ms);
-  }
-  result.urls = uniq(result.urls);
+/** URL + nền tảng suy ra từ URL (khử trùng, giữ thứ tự) */
+function extractUrls(text: string): { urls: string[]; platforms: string[] } {
+  const urls = collectMatches(text, PAT_URLS);
   const plats = new Set<string>();
-  for (const u of result.urls) {
+  for (const u of urls) {
     const p = detectPlatform(u);
     if (p) plats.add(p);
   }
-  result.platforms = Array.from(plats);
+  return { urls, platforms: Array.from(plats) };
+}
 
-  // Phòng xét xử
-  for (const pat of PAT_COURT_ROOM) {
-    const m = text.match(pat);
-    if (m) {
-      result.courtRoom = m[0];
-      break;
-    }
-  }
+/** Trường đơn: lấy nhóm 1 nếu có, không thì nguyên khớp; không khớp → null */
+export function extractSingle(text: string, patterns: RegExp[], fallback: string | null = null): string | null {
+  const m = firstMatch(text, patterns);
+  return m ? (m[1] ?? m[0]) : fallback;
+}
 
-  // Thẩm phán
-  for (const pat of PAT_JUDGE) {
-    const m = text.match(pat);
-    if (m) {
-      result.judge = m[1] ?? m[0];
-      break;
-    }
-  }
+/** Ngày nộp đơn / ngày phán quyết / thời hạn kháng cáo (kèm hậu tố 日) */
+export function extractKeyDates(text: string): {
+  filingDate: string | null;
+  judgmentDate: string | null;
+  appealDeadline: string | null;
+} {
+  const filing = firstMatch(text, PAT_FILING_DATE);
+  const judgment = firstMatch(text, PAT_JUDGMENT_DATE);
+  const appeal = firstMatch(text, PAT_APPEAL_DEADLINE);
+  return {
+    filingDate: filing ? filing[1] : null,
+    judgmentDate: judgment ? judgment[1] : null,
+    appealDeadline: appeal ? appeal[1] + "日" : null
+  };
+}
 
-  // Thư ký
-  for (const pat of PAT_CLERK) {
-    const m = text.match(pat);
-    if (m) {
-      result.clerk = m[1] ?? m[0];
-      break;
-    }
-  }
+/**
+ * Phân tích tin nhắn tòa án.
+ * Chỉ điều phối: mỗi nhóm trường do 1 hàm trích xuất thuần đảm nhiệm
+ * (CYCLE-AUTO-72, trước đây 1 hàm 130 dòng / 66 câu lệnh / cx 34).
+ */
+export function parseSms(text: string): ParsedSms {
+  const dates = extractDates(text);
+  const urls = extractUrls(text);
+  const keyDates = extractKeyDates(text);
 
-  // Điện thoại
-  for (const pat of PAT_PHONE) {
-    const ms = text.match(pat);
-    if (ms) result.phones.push(...ms);
-  }
-  result.phones = uniq(result.phones);
-
-  // Ngày nộp đơn / Ngày phán quyết / Thời hạn kháng cáo
-  for (const pat of PAT_FILING_DATE) {
-    const m = text.match(pat);
-    if (m) {
-      result.filingDate = m[1];
-      break;
-    }
-  }
-  for (const pat of PAT_JUDGMENT_DATE) {
-    const m = text.match(pat);
-    if (m) {
-      result.judgmentDate = m[1];
-      break;
-    }
-  }
-  for (const pat of PAT_APPEAL_DEADLINE) {
-    const m = text.match(pat);
-    if (m) {
-      result.appealDeadline = m[1] + "日";
-      break;
-    }
-  }
-
-  // Số tiền
-  for (const pat of PAT_AMOUNT) {
-    const ms = text.match(pat);
-    if (ms) result.amounts.push(...ms);
-  }
-  result.amounts = uniq(result.amounts);
-
-  return result;
+  return {
+    smsType: classifyType(text),
+    caseNumbers: extractCaseNumbers(text),
+    court: extractCourt(text),
+    dates: dates.dates,
+    hearingDate: dates.hearingDate,
+    filingDate: keyDates.filingDate,
+    judgmentDate: keyDates.judgmentDate,
+    appealDeadline: keyDates.appealDeadline,
+    courtRoom: extractSingle(text, PAT_COURT_ROOM),
+    judge: extractSingle(text, PAT_JUDGE),
+    clerk: extractSingle(text, PAT_CLERK),
+    phones: collectMatches(text, PAT_PHONE),
+    amounts: collectMatches(text, PAT_AMOUNT),
+    urls: urls.urls,
+    platforms: urls.platforms,
+    summary: summarize(text)
+  };
 }
 
 // ━━━ Phân tích hàng loạt (tách nhiều tin nhắn theo dòng trống hoặc đường phân cách) ━━━
