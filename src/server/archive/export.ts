@@ -33,6 +33,7 @@
  */
 import PizZip from "pizzip";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { storage } from "@/lib/storage";
 import { decryptBuffer, sha256 } from "@/lib/storage/crypto";
 
@@ -68,28 +69,32 @@ async function readDocumentBuffer(doc: {
   return decryptBuffer(raw, doc.iv, doc.authTag);
 }
 
-export async function buildArchiveZip(matterId: string): Promise<ZipResult> {
-  const matter = await prisma.matter.findUnique({
-    where: { id: matterId },
-    include: {
-      primaryClient: true,
-      cause: { select: { name: true, code: true } },
-      parties: { orderBy: [{ role: "asc" }, { ordinal: "asc" }] },
-      procedures: { orderBy: { order: "asc" } },
-      timelineEvents: { orderBy: { occurredAt: "asc" } },
-      preservations: { orderBy: { startDate: "asc" } },
-      notes: { where: { deletedAt: null }, orderBy: { occurredAt: "asc" } },
-      billings: true,
-      feeEntries: { orderBy: { occurredAt: "asc" } },
-      archiveRecords: { orderBy: { archivedAt: "desc" }, take: 1 },
-      owner: { select: { id: true, name: true } }
-    }
-  });
-  if (!matter) throw new Error("Vụ án không tồn tại");
-  if (matter.archiveRecords.length === 0) throw new Error("Vụ án chưa lưu trữ, không thể xuất");
+/** Truy vấn vụ án kèm mọi quan hệ cần cho bộ xuất lưu trữ */
+const ARCHIVE_MATTER_INCLUDE = {
+  primaryClient: true,
+  cause: { select: { name: true, code: true } },
+  parties: { orderBy: [{ role: "asc" }, { ordinal: "asc" }] },
+  procedures: { orderBy: { order: "asc" } },
+  timelineEvents: { orderBy: { occurredAt: "asc" } },
+  preservations: { orderBy: { startDate: "asc" } },
+  notes: { where: { deletedAt: null }, orderBy: { occurredAt: "asc" } },
+  billings: true,
+  feeEntries: { orderBy: { occurredAt: "asc" } },
+  archiveRecords: { orderBy: { archivedAt: "desc" }, take: 1 },
+  owner: { select: { id: true, name: true } }
+} satisfies Prisma.MatterInclude;
 
-  const archive = matter.archiveRecords[0];
-  const docs = await prisma.document.findMany({
+/** Kiểu suy từ Prisma để hàm manifest thuần không cần khai báo tay */
+type ArchiveMatterRow = Prisma.MatterGetPayload<{ include: typeof ARCHIVE_MATTER_INCLUDE }>;
+type ArchiveExportMatter = ArchiveMatterRow;
+type ArchiveExportRecord = ArchiveMatterRow["archiveRecords"][number];
+
+/** Tài liệu cần cho manifest (chỉ field an toàn, không path/iv/authTag) */
+type ArchiveExportDoc = Awaited<ReturnType<typeof selectArchiveDocs>>[number];
+
+/** Truy vấn tài liệu của vụ án cho bộ xuất lưu trữ (chỉ field cần dùng) */
+async function selectArchiveDocs(matterId: string) {
+  return prisma.document.findMany({
     where: { matterId, deletedAt: null },
     select: {
       id: true,
@@ -106,48 +111,56 @@ export async function buildArchiveZip(matterId: string): Promise<ZipResult> {
     },
     orderBy: { createdAt: "asc" }
   });
+}
 
-  const zip = new PizZip();
-  const root = safeName(archive.archiveNo);
+/**
+ * manifest.json — snapshot có cấu trúc của vụ án đã lưu trữ (CYCLE-AUTO-80).
+ * THUẦN: chỉ map dữ liệu, không I/O. Trước đây nằm chung trong buildArchiveZip
+ * khiến hàm đó 235 dòng / cx 29 / 36 câu lệnh.
+ * CHE: mật khẩu, apiKey, authTag… không xuất (chỉ field an toàn).
+ */
+/** Ngày → ISO string; null → null. Gom 1 chỗ thay vì lặp `?.toISOString() ?? null` (CYCLE-AUTO-80) */
+function iso(d: Date | null | undefined): string | null {
+  return d ? d.toISOString() : null;
+}
 
-  // ===== manifest.json: snapshot dữ liệu có cấu trúc (che: mật khẩu, apiKey, authTag... không xuất)
-  const manifest = {
-    archiveNo: archive.archiveNo,
-    archivedAt: archive.archivedAt.toISOString(),
-    archivedBy: archive.archivedBy,
-    closedReason: archive.closedReason,
-    completedAt: archive.completedAt?.toISOString() ?? null,
-    summary: archive.summary,
-    judgmentSummary: archive.judgmentSummary,
-    checklist: archive.checklistJson,
-    missingItems: archive.missingItems,
-    matter: {
-      id: matter.id,
-      internalCode: matter.internalCode,
-      title: matter.title,
-      category: matter.category,
-      status: matter.status,
-      cause: matter.cause,
-      causeFreeText: matter.causeFreeText,
-      claimAmount: matter.claimAmount?.toString() ?? null,
-      ourStanding: matter.ourStanding,
-      intakeDate: matter.intakeDate?.toISOString() ?? null,
-      firstAcceptedAt: matter.firstAcceptedAt?.toISOString() ?? null,
-      closedAt: matter.closedAt?.toISOString() ?? null,
-      archivedAt: matter.archivedAt?.toISOString() ?? null,
-      owner: matter.owner,
-      primaryClient: matter.primaryClient
-        ? {
-            id: matter.primaryClient.id,
-            name: matter.primaryClient.name,
-            type: matter.primaryClient.type,
-            idNumber: matter.primaryClient.idNumber,
-            phone: matter.primaryClient.phone,
-            email: matter.primaryClient.email,
-            address: matter.primaryClient.address
-          }
-        : null
-    },
+/** Phần "matter" của manifest (thông tin vụ án + khách chính) */
+function manifestPrimaryClient(client: NonNullable<ArchiveExportMatter["primaryClient"]>) {
+  return {
+    id: client.id,
+    name: client.name,
+    type: client.type,
+    idNumber: client.idNumber,
+    phone: client.phone,
+    email: client.email,
+    address: client.address
+  };
+}
+
+function manifestMatter(matter: ArchiveExportMatter) {
+  const client = matter.primaryClient;
+  return {
+    id: matter.id,
+    internalCode: matter.internalCode,
+    title: matter.title,
+    category: matter.category,
+    status: matter.status,
+    cause: matter.cause,
+    causeFreeText: matter.causeFreeText,
+    claimAmount: matter.claimAmount?.toString() ?? null,
+    ourStanding: matter.ourStanding,
+    intakeDate: iso(matter.intakeDate),
+    firstAcceptedAt: iso(matter.firstAcceptedAt),
+    closedAt: iso(matter.closedAt),
+    archivedAt: iso(matter.archivedAt),
+    owner: matter.owner,
+    primaryClient: client ? manifestPrimaryClient(client) : null
+  };
+}
+
+/** Các danh sách liên quan của vụ án trong manifest */
+function manifestRelated(matter: ArchiveExportMatter, docs: ArchiveExportDoc[]) {
+  return {
     parties: matter.parties.map((p) => ({
       role: p.role,
       standing: p.standing,
@@ -168,10 +181,10 @@ export async function buildArchiveZip(matterId: string): Promise<ZipResult> {
       handlingAgency: p.handlingAgency,
       panel: p.panel,
       handler: p.handler,
-      acceptedAt: p.acceptedAt?.toISOString() ?? null,
+      acceptedAt: iso(p.acceptedAt),
       status: p.status,
       outcome: p.outcome,
-      concludedAt: p.concludedAt?.toISOString() ?? null
+      concludedAt: iso(p.concludedAt)
     })),
     timelineEvents: matter.timelineEvents.map((e) => ({
       occurredAt: e.occurredAt.toISOString(),
@@ -224,7 +237,77 @@ export async function buildArchiveZip(matterId: string): Promise<ZipResult> {
       tags: d.tags
     }))
   };
+}
+
+function buildArchiveManifest(
+  matter: ArchiveExportMatter,
+  archive: ArchiveExportRecord,
+  docs: ArchiveExportDoc[]
+) {
+  return {
+    archiveNo: archive.archiveNo,
+    archivedAt: archive.archivedAt.toISOString(),
+    archivedBy: archive.archivedBy,
+    closedReason: archive.closedReason,
+    completedAt: archive.completedAt?.toISOString() ?? null,
+    summary: archive.summary,
+    judgmentSummary: archive.judgmentSummary,
+    checklist: archive.checklistJson,
+    missingItems: archive.missingItems,
+    matter: manifestMatter(matter),
+    ...manifestRelated(matter, docs)
+  };
+}
+
+/**
+ * Ghi toàn bộ tài liệu vào ZIP theo thư mục loại (CYCLE-AUTO-80).
+ * Bỏ qua 2 tệp đã nằm trong "Bìa và mục lục". Một tệp lỗi KHÔNG chặn
+ * toàn bộ — ghi tệp chú thích thay thế.
+ */
+async function writeDocumentsToZip(
+  zip: PizZip,
+  root: string,
+  docs: ArchiveExportDoc[],
+  skipIds: Set<string>
+) {
+  const seqByCategory: Record<string, number> = {};
+  for (const d of docs) {
+    if (skipIds.has(d.id)) continue;
+    const dir = CATEGORY_DIR[d.category] ?? "Khác";
+    const n = (seqByCategory[dir] ?? 0) + 1;
+    seqByCategory[dir] = n;
+    try {
+      const buf = await readDocumentBuffer(d);
+      const seq = String(n).padStart(3, "0");
+      zip.file(`${root}/Tư liệu/${dir}/${seq}_${safeName(d.name)}`, buf);
+    } catch (err) {
+      console.error(`[archive-export] Đọc tư liệu thất bại: ${d.id}`, err);
+      zip.file(
+        `${root}/Tư liệu/${dir}/_loi_doc_${safeName(d.name)}.txt`,
+        `Tệp này đọc thất bại: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+}
+
+export async function buildArchiveZip(matterId: string): Promise<ZipResult> {
+  const matter = await prisma.matter.findUnique({
+    where: { id: matterId },
+    include: ARCHIVE_MATTER_INCLUDE
+  });
+  if (!matter) throw new Error("Vụ án không tồn tại");
+  if (matter.archiveRecords.length === 0) throw new Error("Vụ án chưa lưu trữ, không thể xuất");
+
+  const archive = matter.archiveRecords[0];
+  const docs = await selectArchiveDocs(matterId);
+
+  const zip = new PizZip();
+  const root = safeName(archive.archiveNo);
+
+  // ===== manifest.json: snapshot dữ liệu có cấu trúc (che: mật khẩu, apiKey, authTag... không xuất)
+  const manifest = buildArchiveManifest(matter, archive, docs);
   zip.file(`${root}/manifest.json`, JSON.stringify(manifest, null, 2));
+
 
   // ===== README.md
   const md = [
@@ -275,25 +358,7 @@ export async function buildArchiveZip(matterId: string): Promise<ZipResult> {
   const skipIds = new Set(
     [archive.coverDocId, archive.catalogDocId].filter((x): x is string => !!x)
   );
-  const seqByCategory: Record<string, number> = {};
-  for (const d of docs) {
-    if (skipIds.has(d.id)) continue;
-    const dir = CATEGORY_DIR[d.category] ?? "Khác";
-    const n = (seqByCategory[dir] ?? 0) + 1;
-    seqByCategory[dir] = n;
-    try {
-      const buf = await readDocumentBuffer(d);
-      const seq = String(n).padStart(3, "0");
-      zip.file(`${root}/Tư liệu/${dir}/${seq}_${safeName(d.name)}`, buf);
-    } catch (err) {
-      console.error(`[archive-export] Đọc tư liệu thất bại: ${d.id}`, err);
-      // Một tệp lỗi không chặn toàn bộ; ghi một dòng chú thích
-      zip.file(
-        `${root}/Tư liệu/${dir}/_loi_doc_${safeName(d.name)}.txt`,
-        `Tệp này đọc thất bại: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
-  }
+  await writeDocumentsToZip(zip, root, docs, skipIds);
 
   const buffer = zip.generate({ type: "nodebuffer" }) as Buffer;
   return {
