@@ -100,67 +100,85 @@ type DocItem = {
   path: string;
 };
 
-function iconFor(d: Pick<DocItem, "mimeType" | "name">) {
+/**
+ * Bảng tra cứu icon theo loại tệp — THUẬN, dạng bảng (CYCLE-AUTO-75).
+ * Trước đây là 11 khối if/else lồng nhau (cx 31); nay chỉ là 1 vòng lặp.
+ * Thứ tự = mức ưu tiên giống bản gốc (ảnh → PDF → Word → …).
+ */
+const FILE_ICON_RULES: Array<{
+  test: (mime: string, ext: string) => boolean;
+  src: string;
+  alt: string;
+}> = [
+  {
+    test: (mime, ext) => mime.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "heic"].includes(ext),
+    src: "/file-icons/image.svg",
+    alt: "Tệp ảnh"
+  },
+  {
+    test: (mime, ext) => mime.includes("pdf") || ext === "pdf",
+    src: "/file-icons/pdf.svg",
+    alt: "Tệp PDF"
+  },
+  {
+    test: (mime, ext) => mime.includes("word") || mime.includes("msword") || ["doc", "docx"].includes(ext),
+    src: "/file-icons/word.svg",
+    alt: "Tệp Word"
+  },
+  {
+    test: (mime, ext) => mime.includes("spreadsheet") || mime.includes("excel") || ["xls", "xlsx", "csv"].includes(ext),
+    src: "/file-icons/excel.svg",
+    alt: "Tệp Excel"
+  },
+  {
+    test: (mime, ext) => mime.includes("presentation") || mime.includes("powerpoint") || ["ppt", "pptx"].includes(ext),
+    src: "/file-icons/presentation.svg",
+    alt: "Trình chiếu"
+  },
+  {
+    test: (mime, ext) => mime.includes("json") || ext === "json",
+    src: "/file-icons/json.svg",
+    alt: "Tệp JSON"
+  },
+  {
+    test: (mime, ext) =>
+      mime.includes("xml") ||
+      ["xml", "html", "htm", "css", "js", "jsx", "ts", "tsx", "java", "py", "go", "rb", "php", "sh", "yml", "yaml"].includes(ext),
+    src: "/file-icons/code.svg",
+    alt: "Tệp mã"
+  },
+  {
+    test: (mime, ext) => mime.startsWith("text/") || ["txt", "md", "rtf", "log"].includes(ext),
+    src: "/file-icons/text.svg",
+    alt: "Tệp văn bản"
+  },
+  {
+    test: (mime, ext) => mime.includes("zip") || mime.includes("rar") || ["zip", "rar", "7z", "tar", "gz"].includes(ext),
+    src: "/file-icons/archive.svg",
+    alt: "Gói nén"
+  },
+  {
+    test: (mime, ext) => mime.startsWith("audio/") || ["mp3", "wav", "m4a", "aac"].includes(ext),
+    src: "/file-icons/audio.svg",
+    alt: "Tệp âm thanh"
+  },
+  {
+    test: (mime, ext) => mime.startsWith("video/") || ["mp4", "mov", "avi", "mkv"].includes(ext),
+    src: "/file-icons/video.svg",
+    alt: "Tệp video"
+  }
+];
+
+const GENERIC_FILE_ICON = { src: "/file-icons/generic.svg", alt: "Tệp" };
+
+/** Icon tương ứng loại tệp; không khớp luật nào → icon chung */
+export function iconFor(d: Pick<DocItem, "mimeType" | "name">) {
   const mime = d.mimeType?.toLowerCase() ?? "";
   const ext = d.name.split(".").pop()?.toLowerCase() ?? "";
-
-  if (mime.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "heic"].includes(ext)) {
-    return { src: "/file-icons/image.svg", alt: "Tệp ảnh" };
-  }
-  if (mime.includes("pdf") || ext === "pdf") {
-    return { src: "/file-icons/pdf.svg", alt: "Tệp PDF" };
-  }
-  if (
-    mime.includes("word") ||
-    mime.includes("msword") ||
-    ["doc", "docx"].includes(ext)
-  ) {
-    return { src: "/file-icons/word.svg", alt: "Tệp Word" };
-  }
-  if (
-    mime.includes("spreadsheet") ||
-    mime.includes("excel") ||
-    ["xls", "xlsx", "csv"].includes(ext)
-  ) {
-    return { src: "/file-icons/excel.svg", alt: "Tệp Excel" };
-  }
-  if (
-    mime.includes("presentation") ||
-    mime.includes("powerpoint") ||
-    ["ppt", "pptx"].includes(ext)
-  ) {
-    return { src: "/file-icons/presentation.svg", alt: "Trình chiếu" };
-  }
-  if (mime.includes("json") || ext === "json") {
-    return { src: "/file-icons/json.svg", alt: "Tệp JSON" };
-  }
-  if (
-    mime.includes("xml") ||
-    ["xml", "html", "htm", "css", "js", "jsx", "ts", "tsx", "java", "py", "go", "rb", "php", "sh", "yml", "yaml"].includes(ext)
-  ) {
-    return { src: "/file-icons/code.svg", alt: "Tệp mã" };
-  }
-  if (
-    mime.startsWith("text/") ||
-    ["txt", "md", "rtf", "log"].includes(ext)
-  ) {
-    return { src: "/file-icons/text.svg", alt: "Tệp văn bản" };
-  }
-  if (
-    mime.includes("zip") ||
-    mime.includes("rar") ||
-    ["zip", "rar", "7z", "tar", "gz"].includes(ext)
-  ) {
-    return { src: "/file-icons/archive.svg", alt: "Gói nén" };
-  }
-  if (mime.startsWith("audio/") || ["mp3", "wav", "m4a", "aac"].includes(ext)) {
-    return { src: "/file-icons/audio.svg", alt: "Tệp âm thanh" };
-  }
-  if (mime.startsWith("video/") || ["mp4", "mov", "avi", "mkv"].includes(ext)) {
-    return { src: "/file-icons/video.svg", alt: "Tệp video" };
-  }
-  return { src: "/file-icons/generic.svg", alt: "Tệp" };
+  const rule = FILE_ICON_RULES.find((r) => r.test(mime, ext));
+  return rule ? { src: rule.src, alt: rule.alt } : GENERIC_FILE_ICON;
 }
+
 
 // URL xem trước: tài liệu office chuyển HTML, còn lại đi inline
 function previewUrl(d: DocItem): string | null {
