@@ -20,14 +20,15 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Pencil, FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { matterCategoryLabel, matterCategoryKind } from "@/lib/enums";
-import { formatDate, cn, formatCurrency } from "@/lib/utils";
+import { matterCategoryLabel } from "@/lib/enums";
+import { formatDate } from "@/lib/utils";
 import type { MatterPayload, UserOption } from "./matter-detail-tabs";
 import { TeamEditorDialog } from "./team-editor-dialog";
 import { RelatedMattersField } from "./related-matters-field";
+import { InfoRow, Pair, DelegationContracts } from "./info-panel-parts";
+import { computeInfoPanelData, formatPeriod, KindRows, ClientNameLink, MonoId, OtherPartyRows, EditButton, ClaimCell, buildMatterMeta } from "./info-panel-data";
+
+export { InfoRow, Pair } from "./info-panel-parts";
 
 export function InfoPanel({
   matter,
@@ -45,65 +46,14 @@ export function InfoPanel({
 }) {
   const [teamEditorOpen, setTeamEditorOpen] = useState(false);
 
-  const sortedMembers = matter.members.slice().sort((a, b) => {
-    const order = { LEAD: 0, CO_LEAD: 1, ASSISTANT: 2 } as const;
-    return order[a.role] - order[b.role];
-  });
-  const lead = sortedMembers.find((m) => m.role === "LEAD");
-  const others = sortedMembers.filter((m) => m.role !== "LEAD");
+  // Toàn bộ giá trị dẫn xuất gom ở hàm thuần (CYCLE-AUTO-74) để giảm complexity
+  // của component và để test được phần mapping.
+  const { lead, primaryClient, coLabel, clientIdNumber, otherParties, relatedMatters, kind } =
+    computeInfoPanelData(matter);
 
-  const primaryClient =
-    matter.primaryClient
-    ?? matter.clientLinks.find((cl) => cl.isPrimary)?.client
-    ?? matter.clientLinks[0]?.client
-    ?? null;
+  const period = (s: Date | null, e: Date | null) => formatPeriod(s, e, formatDate);
 
-  const coLabel =
-    others.length === 0
-      ? "—"
-      : others
-          .map((m) => m.role === "CO_LEAD" ? m.user.name : `${m.user.name} (trợ lý)`)
-          .join("，");
-  // Chi tiết khách hàng
-  const clientIdNumber = primaryClient?.idNumber ?? null;
-  // Unused contact fields kept for future use
-  // const clientContactName = clientContact?.name ?? null;
-  // const clientPhone = clientContact?.phone ?? client?.phone ?? null;
-
-  // Các bên khác của vụ án (người thứ ba / bên liên quan); bên đối phương hiển thị thống nhất ở bên của thủ tục trong chương trình vụ án
-  const otherParties = matter.parties
-    .filter(
-      (p) =>
-        p.role === "THIRD_PARTY" || p.role === "OTHER"
-    )
-    .map((p) => ({
-      id: p.id,
-      label: p.role === "THIRD_PARTY" ? "Người thứ ba" : "Bên liên quan",
-      name: p.name,
-      idNumber:
-        p.partyType !== "NATURAL_PERSON" ? p.enterpriseSocialCode : p.idNumber,
-      contactName: p.contactName,
-      phone: p.phone
-    }));
-
-  // Vụ án liên quan (gộp hai chiều, khử trùng)
-  const relatedMatters = [
-    ...matter.linksFrom.map((l) => l.relatedMatter),
-    ...matter.linksTo.map((l) => l.matter)
-  ].filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i);
-
-  // v0.35: hiển thị phân nhánh theo loại vụ án (tố tụng/trọng tài vs phi tố tụng/đặc biệt vs tư vấn)
-  const kind = matterCategoryKind(matter.category);
-  const period = (s: Date | null, e: Date | null) => {
-    if (!s && !e) return "—";
-    return `${s ? formatDate(s) : "—"} ~ ${e ? formatDate(e) : "—"}`;
-  };
-  // v0.42 mục 11: bảng thông tin vụ án hiển thị「mã nội bộ」(trạng thái đã thể hiện ở Pill đầu trang)
-  const claimCell = matter.claimAmount ? (
-    <span className="font-mono tabular">{formatCurrency(Number(matter.claimAmount))}</span>
-  ) : (
-    "—"
-  );
+  const claimCell = <ClaimCell claimAmount={matter.claimAmount} />;
 
   return (
     <div className="h-full">
@@ -116,17 +66,8 @@ export function InfoPanel({
               ｜ {matter.firmCaseNo || matter.internalCode}
             </span>
           </span>
-          {canEditMatter && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setTeamEditorOpen(true)}
-              className="h-6 gap-1 text-[11px] text-muted-foreground hover:text-primary"
-            >
-              <Pencil className="h-3 w-3" strokeWidth={1.8} />
-              Sửa
-            </Button>
-          )}
+          {canEditMatter && <EditButton onClick={() => setTeamEditorOpen(true)} />}
+
         </header>
         <div className="overflow-hidden rounded-b-lg">
           {/* Hàng 1: thời gian tiếp nhận | loại vụ án */}
@@ -137,30 +78,7 @@ export function InfoPanel({
             <Pair label="Loại vụ án">{matterCategoryLabel[matter.category]}</Pair>
           </InfoRow>
           {/* Hàng 2: phân nhánh theo loại —— tố tụng/trọng tài vs phi tố tụng/đặc biệt vs tư vấn */}
-          {kind === "litigation" && (
-            <InfoRow>
-              <Pair label="Nguyên nhân">{matter.cause?.name ?? matter.causeFreeText ?? "—"}</Pair>
-              <Pair label="Giá trị tranh chấp">{claimCell}</Pair>
-            </InfoRow>
-          )}
-          {kind === "project" && (
-            <>
-              <InfoRow>
-                <Pair label="Loại nghiệp vụ">{matter.businessType || "—"}</Pair>
-                <Pair label="Giá trị dự án">{claimCell}</Pair>
-              </InfoRow>
-              <InfoRow>
-                <Pair label="Thời gian bắt đầu-kết thúc">{period(matter.serviceStart, matter.serviceEnd)}</Pair>
-                <Pair label="Sản phẩm bàn giao">{matter.deliverables || "—"}</Pair>
-              </InfoRow>
-            </>
-          )}
-          {kind === "counsel" && (
-            <InfoRow>
-              <Pair label="Loại tư vấn">{matter.counselType || "—"}</Pair>
-              <Pair label="Thời hạn tư vấn">{period(matter.serviceStart, matter.serviceEnd)}</Pair>
-            </InfoRow>
-          )}
+          <KindRows matter={matter} kind={kind} claimCell={claimCell} period={period} />
           {/* Hàng 3: luật sư chủ trì | nhân sự cộng tác */}
           <InfoRow>
             <Pair label="Luật sư chủ trì">{lead ? lead.user.name : "—"}</Pair>
@@ -169,32 +87,14 @@ export function InfoPanel({
           {/* Hàng 4: khách hàng | số giấy tờ */}
           <InfoRow>
             <Pair label="Khách hàng">
-              {primaryClient ? (
-                <Link
-                  href={`/clients/${primaryClient.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  {primaryClient.name}
-                </Link>
-              ) : (
-                "—"
-              )}
+              <ClientNameLink client={primaryClient} />
             </Pair>
             <Pair label="Số giấy tờ">
-              <span className="font-mono tabular">{clientIdNumber ?? "—"}</span>
+              <MonoId value={clientIdNumber} />
             </Pair>
           </InfoRow>
           {/* Hàng 5: các bên khác của vụ án (mỗi người một hàng) */}
-          {otherParties.map((op) => (
-            <InfoRow key={op.id}>
-              <Pair label={op.label}>{op.name || "—"}</Pair>
-              <Pair label="Số giấy tờ">
-                <span className="font-mono tabular">{op.idNumber || "—"}</span>
-              </Pair>
-            </InfoRow>
-          ))}
+          <OtherPartyRows otherParties={otherParties} />
           {/* Hàng 6: hợp đồng ủy quyền */}
           <InfoRow>
             <Pair label="Hợp đồng ủy quyền" grow>
@@ -214,24 +114,12 @@ export function InfoPanel({
         </div>
       </section>
 
-      {canEditMatter && (
-        <TeamEditorDialog
+      {canEditMatter && <TeamEditorSection
           open={teamEditorOpen}
           onOpenChange={setTeamEditorOpen}
           matterId={matter.id}
-          matterMeta={{
-            internalCode: matter.internalCode,
-            intakeDate: matter.intakeDate ?? null,
-            category: matter.category,
-            title: matter.title,
-            causeId: matter.causeId ?? null,
-            causeFreeText: matter.causeFreeText ?? null,
-            claimAmount:
-              matter.claimAmount === null || matter.claimAmount === undefined
-                ? null
-                : Number(matter.claimAmount),
-            ourStanding: matter.ourStanding ?? null
-          }}
+          matterMeta={buildMatterMeta(matter)}
+
           currentOwnerId={matter.ownerId}
           currentMembers={matter.members.map((m) => ({
             userId: m.userId,
@@ -239,106 +127,30 @@ export function InfoPanel({
             name: m.user.name
           }))}
           userOptions={userOptions}
-        />
-      )}
+        />}
     </div>
   );
 }
 
-/* —— Sub-components —— */
-
-// v0.43 mục 1: hợp đồng ủy quyền — tệp tải lên ở tiếp nhận, gắn với vụ án, bấm tên tệp để mở ngay trong trình duyệt
-function DelegationContracts({ contracts }: { contracts: { id: string; name: string }[] }) {
-  if (contracts.length === 0) {
-    return <span className="text-muted-foreground">—</span>;
-  }
-  return (
-    <div className="flex flex-col gap-1">
-      {contracts.map((c) => (
-        <a
-          key={c.id}
-          href={`/api/documents/${c.id}/download?inline=1`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline"
-          title={c.name}
-        >
-          <FileText className="h-3 w-3 shrink-0" />
-          <span className="max-w-[180px] truncate">{c.name}</span>
-        </a>
-      ))}
-    </div>
-  );
-}
-
-// Một hàng: mobile xếp dọc (giữa các pair có kẻ ngang), md+ xếp ngang (giữa các pair có kẻ dọc)
-export function InfoRow({
-  children,
-  className
-}: {
-  children: React.ReactNode;
-  className?: string;
+/** Dialog sửa đội ngũ — tách ra để InfoPanel giữ ≤120 dòng (CYCLE-AUTO-74) */
+function TeamEditorSection(props: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  matterId: string;
+  matterMeta: Record<string, unknown>;
+  currentOwnerId: string;
+  currentMembers: Array<{ userId: string; role: string; name: string }>;
+  userOptions: UserOption[];
 }) {
   return (
-    <div
-      className={cn(
-        "flex flex-col divide-y divide-border border-b border-border last:border-b-0 md:flex-row md:divide-x md:divide-y-0",
-        className
-      )}
-    >
-      {children}
-    </div>
+    <TeamEditorDialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      matterId={props.matterId}
+      matterMeta={props.matterMeta as never}
+      currentOwnerId={props.currentOwnerId ?? ""}
+      currentMembers={props.currentMembers as never}
+      userOptions={props.userOptions}
+    />
   );
-}
-
-// Một cặp nhãn-giá trị: nhãn nền xám (tối), giá trị nền trắng (sáng)
-export function Pair({
-  label,
-  grow,
-  wide,
-  tight,
-  children
-}: {
-  label: string;
-  grow?: boolean;
-  wide?: boolean;
-  /** Chỉ chiếm bề rộng nội dung (giá trị không xuống dòng), dùng cho mã hệ thống/thời gian tiếp nhận các trường ngắn, tránh giãn thành hai hàng */
-  tight?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0",
-        tight ? "md:flex-none" : wide ? "md:flex-[3]" : grow ? "md:flex-[2]" : "md:flex-1"
-      )}
-    >
-      <div className="w-[68px] shrink-0 border-r border-border bg-muted/50 px-2 py-2 text-[11.5px] leading-snug text-muted-foreground">
-        <AlignedLabel label={label} />
-      </div>
-      <div
-        className={cn(
-          "min-w-0 flex-1 bg-card px-2.5 py-2 text-[12.5px] leading-snug text-foreground/95",
-          tight ? "whitespace-nowrap" : "break-words"
-        )}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function AlignedLabel({ label }: { label: string }) {
-  const chars = Array.from(label);
-  if (chars.length > 1 && chars.length < 4) {
-    return (
-      <span className="flex w-[4em] justify-between whitespace-nowrap">
-        {chars.map((char, index) => (
-          <span key={`${char}-${index}`}>{char}</span>
-        ))}
-      </span>
-    );
-  }
-
-  return <span className="whitespace-nowrap">{label}</span>;
 }
