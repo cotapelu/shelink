@@ -174,3 +174,20 @@
 |---|---|---|
 | Template literal vs max-lines | Hàm chứa template literal 27 dòng vẫn vi phạm ≤20 dòng — không tách chuỗi được | Hạ thành `const`; giá trị động (new Date() lúc gọi) dùng placeholder + hàm thuần chèn lúc build |
 | Nợ server lớn | `server/finance/actions.ts` (16 lỗi), `server/seals/actions.ts` (16), `server/matters/export-xlsx.ts` (13) | Chu kỳ AUTO-58: trích validation/mapping thuần + test, theo mẫu đã dùng cho archive/leave |
+## Sau phiên 2026-11-06 (AUTO-70→80, P0 complexity)
+
+| Vấn đề | Chi tiết | Cách khắc phục |
+|---|---|---|
+| **Script string-manip phá cấu trúc code** | Python/sed sửa chuỗi JSX/TS làm hỏng cấu trúc **5 lần** trong một phiên (`PersonSelector`, `procedure-documents-section`, `invoke-details`, `info-panel`, `manifestRelated`). Mỗi lần phải `git checkout` khôi phục. | **Chỉ dùng edit tool từng khối.** KHÔNG dùng script cho code có kiểu phức tạp hoặc JSX lồng. |
+| **Viết lại thân hàm khi tách** | Tự viết lại `ProcessDialog` / `InvoiceRequestRow` từ đầu → phát sinh 15 lỗi type vì tự đặt API không tồn tại (`approveInvoiceRequest`, `FileSlot` props, `RecognizedInvoice` fields). | Khi tách: **chuyển nguyên khối** (lay từ `git show` n cảần), không viết lại. |
+| **Tách mà không giảm — chỉ DỜI** | AUTO-74: tách `InvoiceRequestRowItem` khỏi `invoice-management` nhưng giữ nguyên cả thân arrow → cx **vẫn 32**, chỉ đổi chủ. Phát hiện nhờ đo LẠI danh sách offender. | Sau mỗi lần tách: **đo lại eslint** để xác nhận cx thực sự giảm, không tin trạng thái cũ. |
+| **Xoá nhầm file đang dùng** | Xoá `invoice-request-row.tsx` lúc dọn dẹp → complexity quay lại 32 mà không hay. | Kiểm tra `git status` + đo lại TRƯỚC khi commit; không `rm` file vừa tạo khi chưa gate xong. |
+| **Cố tách quá mức** | Thử tách `manifestRelated` (8 `.map()` × ~11 dòng) thành nhóm nhỏ hơn → lỗi `max-lines` **tăng 2→3**. Mỗi mapper ~11 dòng là hợp lý về nhận thức; ngưỡng 30 cho `.ts` không đạt được. | Nhận ra **ngưỡng sai** thì dừng tách và báo cáo, đừng chen thêm wrapper vô nghĩa. Đề xuất nới gate (đã ghi `EVOLUTION.md`). |
+| **Debug log trong production** | `TaskCard` có 3 khối `console.log` debug lặp lại y hệt (duplication >2 chỗ, anti-pattern §3.2). Gộp còn 1 được, nhưng chưa chuyển thành structured logging. | Cần test khoá hành vi TRƯỚC rồi mới thay (GOAL §4.3). Chu kỳ riêng. |
+
+### Ràng buộc kỹ thuật đã học (ghi để không lặp lại)
+
+- Prisma `GetPayload` với `include` khai báo `as const` bị từ chối (readonly ≠ mutable) → dùng `satisfies Prisma.XInclude`.
+- `String.match(/regex/g)` **không trả capture group** → `m[1]` luôn `undefined`. Các `PAT_JUDGE`/`PAT_CLERK` gốc cố tình không dùng cờ `g`; đừng "sửa cho đúng".
+- Không import type/hằng riêng của module này sang module khác rồi `export` lại — dễ trùng tên với biến đang có (`InvoiceRequestRow` type vs component).
+- `"use client"` có thể bị `no-unused-expressions` cảnh báo vô cực — giữ nguyên vì đúng quy ước Next.js App Router.
