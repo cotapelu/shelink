@@ -270,68 +270,12 @@ export const invoiceRequestStatusColor: Record<InvoiceRequestStatus, string> = {
 };
 
 /**
- * Theo loại thủ tục + lập trường (phía ta hoặc phía đối phương) trả về enum lập trường tố tụng.
- * Dùng cho liên động nhập các bên trong form tiếp nhận / chi tiết vụ án.
+ * Vị thế theo loại thủ tục — nay là bảng tra cứu thuần ở `procedure-standings.ts`
+ * (switch 25 nhánh trước đó, complexity 25). Re-export để giữ nguyên đường
+ * import công khai `@/lib/enums` cho mọi consumer.
  */
-export function procedureToStandingOptions(
-  proc: ProcedureType | null | undefined,
-  side: "ours" | "opposite"
-): LitigationStanding[] {
-  if (!proc) return Object.keys(litigationStandingLabel) as LitigationStanding[];
-
-  switch (proc) {
-    case "FIRST_INSTANCE":
-    case "REMAND_FIRST":
-      return side === "ours"
-        ? ["PLAINTIFF", "DEFENDANT", "THIRD_PARTY", "COUNTERCLAIM_PLAINTIFF", "COUNTERCLAIM_DEFENDANT"]
-        : ["PLAINTIFF", "DEFENDANT", "THIRD_PARTY", "COUNTERCLAIM_PLAINTIFF", "COUNTERCLAIM_DEFENDANT"];
-
-    case "SECOND_INSTANCE":
-    case "REMAND_SECOND":
-      return ["APPELLANT", "APPELLEE", "THIRD_PARTY"];
-
-    case "RETRIAL_REVIEW":
-    case "RETRIAL":
-      return ["RETRIAL_APPLICANT", "RETRIAL_RESPONDENT", "THIRD_PARTY"];
-
-    case "PROSECUTORIAL_SUPERVISION":
-      return ["RETRIAL_APPLICANT", "RETRIAL_RESPONDENT", "THIRD_PARTY"];
-
-    case "COMMERCIAL_ARBITRATION":
-    case "LABOR_ARBITRATION":
-      return ["ARBITRATION_CLAIMANT", "ARBITRATION_RESPONDENT", "THIRD_PARTY"];
-
-    case "ARBITRATION_SET_ASIDE":
-    case "ARBITRATION_ENFORCEMENT_REVIEW":
-      return ["ARBITRATION_CLAIMANT", "ARBITRATION_RESPONDENT"];
-
-    case "ENFORCEMENT":
-    case "ENFORCEMENT_OBJECTION":
-      return ["ENFORCEMENT_APPLICANT", "EXECUTED_PERSON", "THIRD_PARTY"];
-
-    case "INVESTIGATION":
-    case "PROSECUTION_REVIEW":
-    case "DEATH_PENALTY_REVIEW":
-    case "CRIMINAL_ENFORCEMENT":
-    case "COMMUTATION_PAROLE_REVIEW":
-      return [
-        "CRIMINAL_DEFENDANT",
-        "CRIMINAL_VICTIM",
-        "PRIVATE_PROSECUTOR",
-        "CRIMINAL_INCIDENTAL_PLAINTIFF"
-      ];
-
-    case "ADMIN_RECONSIDERATION":
-      return ["ADMIN_RECONSIDERATION_APPLICANT", "ADMIN_RECONSIDERATION_RESPONDENT", "THIRD_PARTY"];
-
-    case "ADMIN_NON_LITIGATION_ENFORCEMENT":
-      return ["ADMIN_PLAINTIFF", "ADMIN_DEFENDANT", "EXECUTED_PERSON"];
-
-    case "NON_LITIGATION_PHASE":
-    case "CUSTOM":
-      return ["NON_LITIGATION_PARTY"];
-
-    default:
-      return Object.keys(litigationStandingLabel) as LitigationStanding[];
-  }
-}
+export {
+  procedureToStandingOptions,
+  allLitigationStandings,
+  ALL_LITIGATION_STANDINGS
+} from "./procedure-standings";

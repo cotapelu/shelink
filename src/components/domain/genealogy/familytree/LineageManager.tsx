@@ -34,6 +34,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { computeGenerations, computeBirthOrders } from "./lineage-algorithms";
 
 interface LineageManagerProps {
   persons: Person[];
@@ -52,130 +53,10 @@ interface ComputedUpdate {
 
 // ─── Algorithm helpers ────────────────────────────────────────────────────────
 
-export function computeGenerations(
-  persons: Person[],
-  relationships: Relationship[],
-): Map<string, number> {
-  // Build child→parents map (only biological/adopted relationships)
-  const childParents = new Map<string, string[]>();
-  // Build parent→children map
-  const parentChildren = new Map<string, string[]>();
-
-  for (const r of relationships) {
-    if (r.type === "biological_child" || r.type === "adopted_child") {
-      // person_a = parent, person_b = child
-      if (!childParents.has(r.person_b)) childParents.set(r.person_b, []);
-      childParents.get(r.person_b)!.push(r.person_a);
-
-      if (!parentChildren.has(r.person_a)) parentChildren.set(r.person_a, []);
-      parentChildren.get(r.person_a)!.push(r.person_b);
-    }
-  }
-
-  // Build marriage map: person → spouses
-  const spouseMap = new Map<string, string[]>();
-  for (const r of relationships) {
-    if (r.type === "marriage") {
-      if (!spouseMap.has(r.person_a)) spouseMap.set(r.person_a, []);
-      spouseMap.get(r.person_a)!.push(r.person_b);
-      if (!spouseMap.has(r.person_b)) spouseMap.set(r.person_b, []);
-      spouseMap.get(r.person_b)!.push(r.person_a);
-    }
-  }
-
-  // Roots = persons who have no parent in the child→parents map
-  //   AND are not in-laws (in-laws get generation from their spouse)
-  const roots = persons.filter((p) => !childParents.has(p.id) && !p.is_in_law);
-
-  const genMap = new Map<string, number>();
-
-  // BFS from roots
-  const queue: Array<{ id: string; gen: number }> = roots.map((r) => ({
-    id: r.id,
-    gen: 1,
-  }));
-
-  while (queue.length > 0) {
-    const { id, gen } = queue.shift()!;
-    if (genMap.has(id)) continue; // already visited — keep the first (shallowest) assignment
-    genMap.set(id, gen);
-
-    // Propagate to children
-    const children = parentChildren.get(id) || [];
-    for (const childId of children) {
-      if (!genMap.has(childId)) {
-        queue.push({ id: childId, gen: gen + 1 });
-      }
-    }
-  }
-
-  // Assign generation to in-laws based on their spouse's generation
-  // (do multiple passes in case spouses haven't been processed yet)
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const p of persons) {
-      if (!p.is_in_law || genMap.has(p.id)) continue;
-      const spouses = spouseMap.get(p.id) || [];
-      for (const spouseId of spouses) {
-        if (genMap.has(spouseId)) {
-          genMap.set(p.id, genMap.get(spouseId)!);
-          changed = true;
-          break;
-        }
-      }
-    }
-  }
-
-  // Persons not reachable from any root (orphaned or disconnected in-laws)
-  // leave generation as null -- we don't assign them
-  return genMap;
-}
-
-export function computeBirthOrders(
-  persons: Person[],
-  relationships: Relationship[],
-): Map<string, number> {
-  // For each parent→children group, sort by birth_year and assign order
-  const parentChildren = new Map<string, string[]>();
-
-  for (const r of relationships) {
-    if (r.type === "biological_child" || r.type === "adopted_child") {
-      if (!parentChildren.has(r.person_a)) parentChildren.set(r.person_a, []);
-      parentChildren.get(r.person_a)!.push(r.person_b);
-    }
-  }
-
-  const personsById = new Map(persons.map((p) => [p.id, p]));
-  const orderMap = new Map<string, number>();
-
-  for (const [, childIds] of parentChildren) {
-    // Sort children by birth_year (nulls last), then by name alphabetically
-    const sorted = [...childIds].sort((a, b) => {
-      const pa = personsById.get(a);
-      const pb = personsById.get(b);
-      const aYear = pa?.birth_year ?? Infinity;
-      const bYear = pb?.birth_year ?? Infinity;
-      if (aYear !== bYear) return aYear - bYear;
-      return (pa?.full_name ?? "").localeCompare(pb?.full_name ?? "", "vi");
-    });
-
-    // Only assign order to non-in-law children
-    let order = 1;
-    for (const childId of sorted) {
-      const p = personsById.get(childId);
-      if (p && !p.is_in_law) {
-        // Keep smallest order if already assigned (from another parent)
-        if (!orderMap.has(childId) || orderMap.get(childId)! > order) {
-          orderMap.set(childId, order);
-        }
-        order++;
-      }
-    }
-  }
-
-  return orderMap;
-}
+export {
+  computeGenerations,
+  computeBirthOrders
+} from "./lineage-algorithms";
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
