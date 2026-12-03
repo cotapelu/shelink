@@ -27,6 +27,7 @@
  */
 import { requireSession } from "@/lib/auth/session";
 import { aiVision, extractJson, AiNotConfiguredError } from "@/lib/ai/client";
+import { toParsedSummons } from "./parse-summons-lib";
 
 export type ParsedSummons = {
   hearingDate: string | null;   // YYYY-MM-DD
@@ -74,14 +75,8 @@ export async function parseSummons(form: FormData): Promise<ParsedSummons> {
       maxTokens: 500
     });
     const parsed = extractJson<ParsedSummons>(content);
-    return {
-      hearingDate: parsed?.hearingDate?.trim() || null,
-      hearingTime: parsed?.hearingTime?.trim() || null,
-      courtRoom: parsed?.courtRoom?.trim() || null,
-      caseNumber: parsed?.caseNumber?.trim() || null,
-      judge: parsed?.judge?.trim() || null,
-      parties: Array.isArray(parsed?.parties) ? parsed.parties.filter(Boolean) : null
-    };
+    // Chuẩn hoá dữ liệu OCR nằm ở hàm thuần (AGENTS §5.3).
+    return toParsedSummons(parsed);
   } catch (err) {
     if (err instanceof AiNotConfiguredError) throw err;
     throw new Error(err instanceof Error ? err.message : "Nhận diện giấy triệu tập thất bại");
