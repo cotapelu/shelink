@@ -541,3 +541,28 @@ Loại: Test (T). Ưu tiên: MEDIUM (đẩy Health Score qua gate nhánh ≥80%)
 - **Smoke đường vàng**: DB dev (`shelink-db`) đã khởi động lại; `/login` **200**; `/genealogy`, `/genealogy/persons`, `/clients`, `/finance`, `/intakes` → **307 về `/login?callbackUrl`** đúng guard; dev log không lỗi runtime. **Chưa vào được trang có session**: mật khẩu admin dev (`admin@shelink.local`) không khớp tài liệu (`admin@lawlink.local` / `ChangeMe!2026`) — cần chủ sở hưởn cấp hoặc duyệt reset (không tự ý đổi mật khẩu DB).
 - **Coverage**: không đo lại (thay đổi thuần refactor + 19 test thuần mới; hàm mới được phủ trực tiếp).
 - **Bình luận**: bài học 2 lần lặp "tách nhưng không giảm complexity" đã ghi `AGENT_PROFILE.md` (cần rút toán tử `??` qua helper, không chỉ đổi chủ).
+
+---
+
+## [CYCLE-AUTO-84] — 2026-11-07: gỡ nhân đôi cây `domain/members` (Shotgun Surgery)
+- **Loại**: Refactor [R]. ~25 phút. ✅.
+- **Phát hiện**: `src/components/domain/members/` (9 file / 3314 dòng) là bản sao của `src/components/domain/genealogy/members/` (cây đang được app dùng) — `MemberForm.tsx` trùng **md5**, 7 file khác chỉ lệch đường dẫn import. Chỉ 1 test dùng cây `members/`, `src/app` không import file nào của nó.
+- **Cách xử lý** (không xóa file — GOAL §5.1): thay 8 file bằng **shim re-export** về bản gốc đã refactor, giữ nguyên mọi import path.
+- **Kết quả**: lint **433 → 409 errors** (−24: 11 `complexity` + 7 `max-lines-per-function` + 3 `max-lines` + 3 `max-statements`); ~2900 dòng trùng lặp biến khỏi bề mặt lint; test **2557 → 2557** (không đổi — thuần ủy quyền); typecheck PASS; build PASS; smoke 200/307.
+
+## [CYCLE-AUTO-85] — 2026-11-07: switch cx25 → bảng tra cứu + tách thuật toán dòng họ
+- **Loại**: Refactor [R] + Tests [T]. ~35 phút. ✅.
+- **Đã làm**:
+  - `src/lib/procedure-standings.ts` (thuần): thay `switch` 25 nhánh trong `procedureToStandingOptions` (`lib/enums.ts`, cx 25) bằng bảng tra cứu cấp module — **giữ nguyên hành vi từng case**; chỉ import TYPE từ `enums.ts` (bị xoá lúc biên dịch) nên **không tạo import vòng** (§3.2 #5); trả bản sao mảng để consumer sort/mutate an toàn. `enums.ts` re-export để không phá đường import `@/lib/enums`.
+  - `src/components/domain/genealogy/familytree/lineage-algorithms.ts` (thuần): tách `computeGenerations` (cx 22 / 38 câu lệnh) + `computeBirthOrders` (cx 11) khỏi component `.tsx` thành 8 hàm nhỏ; `LineageManager.tsx` re-export để giữ API.
+- **Test**: +22 (procedure-standings 7, lineage-algorithms 15) → **2579 pass / 1 skip / 0 fail**. Hai file test đóng băng đúng những chi tiết dễ làm mất khi tách: bậc **nhỏ nhất** thắng khi nhiều đường tới, dâu/rể lấy bậc vợ/chồng qua nhiều vòng, năm sinh null xếp cuối, cùng năm thì theo tên (locale vi), dâu/rể không chiếm số thứ tự.
+- **Lint**: 409 → **403 errors** (−6); `LineageManager.tsx` 7 → 3 lỗi (3 lỗi còn lại là component JSX 251 dòng/cx 19 — để chu kỳ UI).
+- **Ghi chú**: 1 lần typo ký tự Cyrillic lọt vào commit message → đã `--amend` sửa (commit chưa push nên sửa an toàn).
+
+## [CYCLE-AUTO-86] — 2026-11-07: bổ sung tài liệu/khởi tạo thiếu (README, CHANGELOG, .env.example)
+- **Loại**: Documentation [D]. ~40 phút. ✅.
+- **Phát hiện**: `AGENTS.md` §9 liệt kê `README.md` + `CHANGELOG.md` nhưng **cả hai không tồn tại**; `.gitignore` có `!.env.example` (whitelist) nhưng file cũng không có → "Missing Code = Write More" áp dụng cho cả tài liệu.
+- **Đã tạo**: `README.md` (cài đặt/chạy, biến môi trường bắt buộc, vai trò, chức năng, docker, xử lý sự cố), `CHANGELOG.md` (Keep a Changelog + phân biệt bản quyền MIT/Apache), `.env.example` (chỉ tên biến + placeholder, **không chứa secret**).
+- **Xác minh**: mọi đường dẫn/route/lệnh trong README đã đối chiếu thực tế (`src/app/(app)/*`, `package.json`, `docker-compose.yml`, `scripts/backup.sh`); vai trò ghi theo **schema thật** (`ADMIN/PRINCIPAL_LAWYER/LAWYER/ASSISTANT/FINANCE`) và ghi chú lệch với `AGENTS.md` §6.
+- **⚠️ Tự phát hiện lỗi bảo mật của chính mình**: script đối chiếu biến môi trường đã in **giá trị** khoá PEM ra log (vi phạm §5.5/§8). Không sao chép giá trị đi đâu; bài học + cách sửa đã ghi `AGENT_PROFILE.md`. **Khuyến nghị chủ sở hữn xem xét xoay khoá JWT** nếu log phiên này được lưu/chia sẻ.
+- **Lint/typecheck/test/build**: không đổi (403 errors / 2579 pass / build PASS) — chu kỳ chỉ thêm tài liệu.

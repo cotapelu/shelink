@@ -200,3 +200,12 @@
 | **Tách hàm nhưng KHÔNG giảm complexity** | `toClientFormValues` sau khi tách khỏi `useEffect` vẫn **cx 14** — 13 toán tử `??` + ternary đi theo cả khối. Đây là lặp lại bài học `manifestRelated` (AUTO-80) lần thứ 2. | Khi hàm có nhiều `??` cùng kiểu → rút thành helper thuần (`orEmpty`, `orNull`) rồi map qua helper. Đo lại eslint sau mỗi lần tách, không tin cảm giác. |
 | **Build production đỏ mà chu kỳ trước không phát hiện** | `invoice-request-row.tsx` + `invoice-request-process-dialog.tsx` có **2 directive `"use client"`** trong cùng 1 file (dòng 1 và dòng ~237/47 — tàn dư nối file từ AUTO-74/78) → Turbopack chặn toàn bộ `npm run build`. Lần tách module kiểu "copy nguyên header + directive" là nguyên nhân gốc. | Gate phải chạy `npm run build` sau MỖI lần tách module, không chỉ typecheck/test. Khi tách module: chỉ giữ header ở file ĐÍCH, không mang directive/license lặp. |
 | **Môi trường dev lệch tài liệu** | `docs/HANDOFF.md` ghi đăng nhập `admin@lawlink.local` nhưng DB dev chỉ có `admin@shelink.local`; `server-postgres-1` (project zigitios) chiếm cổng 5432 khiến app không kết nối được DB của repo (`shelink-db`). | Trước khi smoke: kiểm tra `docker ps` cổng 5432 thuộc project nào (`com.docker.compose.project`), khởi động đúng container `shelink-db`. |
+
+## Sau phiên 2026-11-07 (AUTO-86 — docs + tự phát hiện lỗi bảo mật của chính mình)
+
+| Vấn đề | Chi tiết | Cách khắc phục |
+|---|---|---|
+| **In giá trị `.env` ra log (tự mắc)** | Khi đối chiếu "biến nào có trong `.env` nhưng thiếu ở mẫu", script đọc và **in cả giá trị** khoá PEM (private key) ra stdout/log phiên. Vi phạm AGENTS §5.5 + §8 ("key/password không vào log"). Không copy giá trị đó đi đâu; nhưng dấu vết đã nằm trong log phiên. | Khi đối chiếu biến môi trường: **chỉ xử lý TÊN biến** (cắt ở dấu `=`, không `console.log` nguyên dòng), và không bao giờ `cat`/`print` file chứa secret. Nếu lỡ in → xoay/vô hiệu khoá đó. |
+| File mẫu môi trường thiếu dù đã được whitelist | `.gitignore` có `!.env.example` (ngụ ý file phải tồn tại) nhưng repo **không có** `.env.example` → người cài mới không biết cần biến gì; app lại fail-fast khi thiếu `JWT_*`. | Tạo `.env.example` chỉ với tên biến + placeholder; đối chiếu tên biến thật dùng trong code (`grep -rhoE "process\.env\.[A-Z_]+"`). |
+
+**Bài học quy trình**: "Missing Code = Write More" áp dụng cả cho **tài liệu và file cấu hình mẫu** — `AGENTS.md` §9 liệt kê `README.md` + `CHANGELOG.md` nhưng cả hai đều không tồn tại; `.gitignore` whitelist `.env.example` cũng là bằng chứng file bị thiếu.
