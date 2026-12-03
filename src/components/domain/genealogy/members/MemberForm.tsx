@@ -21,7 +21,6 @@
 
 import { Gender, Person } from "@/types";
 import api from "@/lib/api/client";
-import API_ENDPOINTS from "@/lib/api/endpoints";
 import { getToken } from "@/lib/storage/auth";
 import { AnimatePresence, motion, Variants } from "framer-motion";
 import {
@@ -38,6 +37,12 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import {
+  memberFormDefaults,
+  buildPersonValidationError,
+  buildPersonData
+} from "./member-form-lib";
+import { uploadAvatar, savePerson, savePrivateDetails } from "./member-form-io";
 
 interface MemberFormProps {
   initialData?: Person;
@@ -67,56 +72,32 @@ export default function MemberForm({
     }
   }, []);
 
-  // Form states
-  const [fullName, setFullName] = useState(initialData?.full_name || "");
-  const [otherNames, setOtherNames] = useState(initialData?.other_names || "");
-  const [gender, setGender] = useState<Gender>(initialData?.gender || "male");
-  const [birthYear, setBirthYear] = useState<number | "">(
-    initialData?.birth_year || "",
-  );
-  const [birthMonth, setBirthMonth] = useState<number | "">(
-    initialData?.birth_month || "",
-  );
-  const [birthDay, setBirthDay] = useState<number | "">(
-    initialData?.birth_day || "",
-  );
-
-  const [deathYear, setDeathYear] = useState<number | "">(
-    initialData?.death_year || "",
-  );
-  const [deathMonth, setDeathMonth] = useState<number | "">(
-    initialData?.death_month || "",
-  );
-  const [deathDay, setDeathDay] = useState<number | "">(
-    initialData?.death_day || "",
-  );
-
-  const [isDeceased, setIsDeceased] = useState<boolean>(
-    initialData?.is_deceased || false,
-  );
-  const [isInLaw, setIsInLaw] = useState<boolean>(
-    initialData?.is_in_law || false,
-  );
-
-  const [birthOrder, setBirthOrder] = useState<number | "">(
-    initialData?.birth_order || "",
-  );
-
-  const [avatarUrl, setAvatarUrl] = useState(initialData?.avatar_url || "");
+  // Form states — giá trị khởi tạo gom ở hàm thuần (member-form-lib.ts)
+  const defaults = memberFormDefaults(initialData);
+  const [fullName, setFullName] = useState(defaults.fullName);
+  const [otherNames, setOtherNames] = useState(defaults.otherNames);
+  const [gender, setGender] = useState<Gender>(defaults.gender);
+  const [birthYear, setBirthYear] = useState<number | "">(defaults.birthYear);
+  const [birthMonth, setBirthMonth] = useState<number | "">(defaults.birthMonth);
+  const [birthDay, setBirthDay] = useState<number | "">(defaults.birthDay);
+  const [deathYear, setDeathYear] = useState<number | "">(defaults.deathYear);
+  const [deathMonth, setDeathMonth] = useState<number | "">(defaults.deathMonth);
+  const [deathDay, setDeathDay] = useState<number | "">(defaults.deathDay);
+  const [isDeceased, setIsDeceased] = useState<boolean>(defaults.isDeceased);
+  const [isInLaw, setIsInLaw] = useState<boolean>(defaults.isInLaw);
+  const [birthOrder, setBirthOrder] = useState<number | "">(defaults.birthOrder);
+  const [avatarUrl, setAvatarUrl] = useState(defaults.avatarUrl);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(
-    initialData?.avatar_url || null,
+    defaults.avatarPreview,
   );
-
-  const [note, setNote] = useState(initialData?.note || "");
+  const [note, setNote] = useState(defaults.note);
 
   // Private fields
-  const [phoneNumber, setPhoneNumber] = useState(
-    initialData?.phone_number || "",
-  );
-  const [occupation, setOccupation] = useState(initialData?.occupation || "");
+  const [phoneNumber, setPhoneNumber] = useState(defaults.phoneNumber);
+  const [occupation, setOccupation] = useState(defaults.occupation);
   const [currentResidence, setCurrentResidence] = useState(
-    initialData?.current_residence || "",
+    defaults.currentResidence,
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -124,120 +105,55 @@ export default function MemberForm({
     setLoading(true);
     setError(null);
 
-    // Validation
-    const isValidDate = (
-      day: number | "",
-      month: number | "",
-      year: number | "",
-    ) => {
-      if (day !== "" && (day < 1 || day > 31)) return false;
-      if (month !== "" && (month < 1 || month > 12)) return false;
-      if (year !== "" && year < 1) return false;
-
-      if (day !== "" && month !== "") {
-        const currentYear = year !== "" ? year : 2000;
-        const daysInMonth = new Date(currentYear, month, 0).getDate();
-        if (day > daysInMonth) return false;
-      }
-      return true;
-    };
-
-    if (!isValidDate(birthDay, birthMonth, birthYear)) {
-      setError("Ngày sinh không hợp lệ. Vui lòng kiểm tra lại.");
-      setLoading(false);
-      return;
-    }
-
-    if (isDeceased && !isValidDate(deathDay, deathMonth, deathYear)) {
-      setError("Ngày mất không hợp lệ. Vui lòng kiểm tra lại.");
-      setLoading(false);
-      return;
-    }
-
-    if (
-      isDeceased &&
-      birthYear !== "" &&
-      deathYear !== "" &&
-      deathYear < birthYear
-    ) {
-      setError("Năm mất phải lớn hơn hoặc bằng năm sinh.");
+    // Validation + payload nằm ở hàm thuần (member-form-lib.ts)
+    const validationError = buildPersonValidationError({
+      birthYear,
+      birthMonth,
+      birthDay,
+      deathYear,
+      deathMonth,
+      deathDay,
+      isDeceased
+    });
+    if (validationError) {
+      setError(validationError);
       setLoading(false);
       return;
     }
 
 try {
-    let finalAvatarUrl = avatarUrl;
+    const finalAvatarUrl = avatarFile ? await uploadAvatar(avatarFile) : avatarUrl;
+    const personData = buildPersonData(
+      {
+        fullName,
+        gender,
+        birthYear,
+        birthMonth,
+        birthDay,
+        deathYear,
+        deathMonth,
+        deathDay,
+        isDeceased,
+        isInLaw,
+        birthOrder,
+        otherNames,
+        note
+      },
+      finalAvatarUrl
+    );
 
-    if (avatarFile) {
-      const formData = new FormData();
-      formData.append('file', avatarFile);
-      const uploadResult = await api.post<{ url: string }>(
-        "/upload/avatar",
-        formData,
-      );
-      if (uploadResult.error) throw new Error(uploadResult.error);
-      finalAvatarUrl = uploadResult.data?.url || "";
-    }
-
-    const personData = {
-      full_name: fullName,
-      gender,
-      birth_year: birthYear === "" ? null : Number(birthYear),
-      birth_month: birthMonth === "" ? null : Number(birthMonth),
-      birth_day: birthDay === "" ? null : Number(birthDay),
-      death_year: isDeceased && deathYear !== "" ? Number(deathYear) : null,
-      death_month:
-        isDeceased && deathMonth !== "" ? Number(deathMonth) : null,
-      death_day: isDeceased && deathDay !== "" ? Number(deathDay) : null,
-      is_deceased: isDeceased,
-      is_in_law: isInLaw,
-      birth_order: birthOrder === "" ? null : Number(birthOrder),
-      other_names: otherNames || null,
-      avatar_url: finalAvatarUrl || null,
-      note: note || null,
-    };
-
-    let personId = initialData?.id;
-
-    if (isEditing && personId) {
-      const updateResult = await api.patch(
-        API_ENDPOINTS.PERSONS_UPDATE(personId),
-        personData,
-      );
-      if (updateResult.error) throw new Error(updateResult.error);
-    } else {
-      const createResult = await api.post<{ id: string }>(
-        API_ENDPOINTS.PERSONS_CREATE,
-        personData,
-      );
-      if (createResult.error) throw new Error(createResult.error);
-      personId = createResult.data?.id;
-    }
-
+    const personId = await savePerson(initialData?.id, isEditing, personData);
     if (isAdmin && personId) {
-      const privateData = {
-        person_id: personId,
-        phone_number: phoneNumber || null,
-        occupation: occupation || null,
-        current_residence: currentResidence || null,
-      };
-
-      const privateResult = await api.post("/person-details-private", privateData);
-      if (privateResult.error) throw new Error(privateResult.error);
+      await savePrivateDetails(personId, { phoneNumber, occupation, currentResidence });
     }
+    if (!personId) throw new Error("Không lấy được ID thành viên sau khi lưu.");
 
-      // After save: use callback if provided, otherwise fall back to page navigation
-      if (!personId)
-        throw new Error("Không lấy được ID thành viên sau khi lưu.");
-      if (onSuccess) {
-        onSuccess(personId);
-      } else {
-        router.push("/dashboard/members/" + personId);
-        router.refresh();
-      }
-    } catch (err) {
-      console.error("Error saving member:", err);
-      setError((err as Error).message || "Failed to save member");
+    if (onSuccess) {
+      onSuccess(personId);
+    } else {
+      router.push("/dashboard/members/" + personId);
+      router.refresh();
+    }
     } finally {
       setLoading(false);
     }
