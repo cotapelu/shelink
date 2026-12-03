@@ -191,3 +191,12 @@
 - `String.match(/regex/g)` **không trả capture group** → `m[1]` luôn `undefined`. Các `PAT_JUDGE`/`PAT_CLERK` gốc cố tình không dùng cờ `g`; đừng "sửa cho đúng".
 - Không import type/hằng riêng của module này sang module khác rồi `export` lại — dễ trùng tên với biến đang có (`InvoiceRequestRow` type vs component).
 - `"use client"` có thể bị `no-unused-expressions` cảnh báo vô cực — giữ nguyên vì đúng quy ước Next.js App Router.
+
+## Sau phiên 2026-11-07 (AUTO-82/83 — mapper dedup + P0 build fix)
+
+| Vấn đề | Chi tiết | Cách khắc phục |
+|---|---|---|
+| **Test "xanh" giả vì mã enum không tồn tại** | File test auto-sinh (`execute-request-lib.test.ts`) dùng `ApiErrorCode.INTERNAL_ERROR` / `BAD_GATEWAY` — **không có** trong enum thật (chỉ có `SERVER_ERROR`). Vitest vẫn PASS vì cả hai vế đều là `undefined` (hàm test nhận `toCode` giả trả `undefined`). `tsc` mới bắt được. | **Chạy `tsc --noEmit` trên cả file test mới** — vitest không kiểm kiểu. Một assertion so sánh `undefined === undefined` là xanh giả, không khoá được gì. |
+| **Tách hàm nhưng KHÔNG giảm complexity** | `toClientFormValues` sau khi tách khỏi `useEffect` vẫn **cx 14** — 13 toán tử `??` + ternary đi theo cả khối. Đây là lặp lại bài học `manifestRelated` (AUTO-80) lần thứ 2. | Khi hàm có nhiều `??` cùng kiểu → rút thành helper thuần (`orEmpty`, `orNull`) rồi map qua helper. Đo lại eslint sau mỗi lần tách, không tin cảm giác. |
+| **Build production đỏ mà chu kỳ trước không phát hiện** | `invoice-request-row.tsx` + `invoice-request-process-dialog.tsx` có **2 directive `"use client"`** trong cùng 1 file (dòng 1 và dòng ~237/47 — tàn dư nối file từ AUTO-74/78) → Turbopack chặn toàn bộ `npm run build`. Lần tách module kiểu "copy nguyên header + directive" là nguyên nhân gốc. | Gate phải chạy `npm run build` sau MỖI lần tách module, không chỉ typecheck/test. Khi tách module: chỉ giữ header ở file ĐÍCH, không mang directive/license lặp. |
+| **Môi trường dev lệch tài liệu** | `docs/HANDOFF.md` ghi đăng nhập `admin@lawlink.local` nhưng DB dev chỉ có `admin@shelink.local`; `server-postgres-1` (project zigitios) chiếm cổng 5432 khiến app không kết nối được DB của repo (`shelink-db`). | Trước khi smoke: kiểm tra `docker ps` cổng 5432 thuộc project nào (`com.docker.compose.project`), khởi động đúng container `shelink-db`. |

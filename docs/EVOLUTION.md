@@ -241,3 +241,12 @@
 - **Bài học đã ghi `AGENT_PROFILE.md`**: (1) lint xanh không chứng minh hành vi đúng — 4 lần suýt phá hành vi khi tách; (2) script string-manip cho code phức tạp không đáng tin — hỏng JSX/kiểu 5 lần, phải `git checkout` mỗi lần; (3) khi tách phải **chuyển nguyên khối**, không viết lại thân hàm; (4) đo LẠI sau mỗi thay đổi — từng xoá nhầm file khiến complexity quay lại 32.
 - **Nợ còn lại**: 438 errors = 246 `max-lines-per-function` `.ts` + ~106 `complexity` + 47 file >300 + 18 `max-statements`. God Object chưa tách: `procedure-content.tsx` (1357), `finance-forms.tsx` (747), `client-sheet.tsx` (604).
 - **Phát hiện về gate (cần chủ sở hữn xem xét)**: ngưỡng `.ts` = **30 dòng không khả thi cho mapper dữ liệu**. Bằng chứng: thử tách `manifestRelated` (8 `.map()` × ~11 dòng) thành nhóm nhỏ hơn → lỗi **tăng từ 2 lên 3**. Mỗi mapper ~11 dòng là hợp lý về nhận thức. Đề xuất nới `.ts` lên 40 (+`skipBlankLines`/`skipComments`) cho trường hợp này — cùng logic như quyết định `.tsx` 50→120 đã duyệt.
+
+**Phiên 2026-11-07 (AUTO-82/83 — dedup mapper + P0 build fix)**:
+- [R/T] `server/genealogy/person-mapper.ts`: gộp 2 bản copy `mapPrismaPerson`/`mapRelationship` (30 dòng, cx 16 mỗi bản) thành 1 nguồn; `orNull` rut 14 toán tử `??` → cx ≤10. +11 test.
+- [R/T] `server/clients/form-values.ts`: nghiệp vụ map form khách hàng rời khỏi `useEffect` (cx 16) — hook chỉ còn điều phối (90 → 24 dòng). +8 test.
+- [R] `use-client-submit.ts`: tách submit (transition/toast) khỏi hook chính.
+- **[P0] Build production đỏ từ phiên trước**: 2 file finance có **2 directive `"use client"`** trong cùng 1 file (tàn dự nối file ở AUTO-74/78) → Turbopack chặn toàn bộ `npm run build`. Bỏ directive trùng → **build PASS**. *Gate build phải chạy sau mỗi lần tách module.*
+- **Test**: 2557 pass / 1 skip / 0 fail (+19). **Lint**: 438 → **433 errors**; warning 156 → 154.
+- **Nợ còn lại**: 433 errors = 239 `max-lines-per-function` `.ts` + ~137 `complexity` + 46 file >300 + 15 `max-statements`. Vẫn đề xuất nới `.ts` 30 → 40 (`skipBlankLines/skipComments`) cho trường hợp mapper dữ liệu — căn cứ đo ở phiên AUTO-70→80.
+- **Môi trường**: `shelink-db` (postgres của repo) đã khởi động lại; cổng 5432 trước đó bị `server-postgres-1` (project `zigitios`) chiếm. Đăng nhập phiên có session chưa chạy được do thiếu mật khẩu admin dev — chờ chủ sở hữn.

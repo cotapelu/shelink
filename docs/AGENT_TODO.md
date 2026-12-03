@@ -571,3 +571,22 @@ Loại: Refactor [R] + Tests [T]. Không đổi hành vi (test cũ 33/33 xanh su
 **Cổng chất lượng**: typecheck PASS; prisma:validate PASS; test **2401 pass / 1 skip / 0 fail** (2368→2401, **+33**); lint **883 (731 lỗi / 152 warning)** — **-13 lỗi**, warnings về đúng baseline 152; dev :3000 `/login` 200.
 
 **Còn lại trong module matters** (nợ có sản từ HEAD, chưu đụng): `actions-link.ts` (3 lỗi), `helpers.ts` (2), `lifecycle.ts` (3).
+
+---
+
+### [CYCLE-AUTO-82/83] — 2026-11-07: dedup mapper genealogy + tách form-value client + SỬA BUILD ĐỎ (P0) ✅
+Loại: Refactor [R] + Tests [T] + Violation Fix (P0: build). Không đổi schema/migration.
+
+**Đã hoàn thành**:
+- [x] `src/server/genealogy/person-mapper.ts` (mới, thuần): gộp `mapPrismaPerson` + `mapRelationship` **copy y hệt 30 dòng ở 2 trang** (`genealogy/page.tsx`, `genealogy/persons/page.tsx` — Shotgun Surgery §3.2, mỗi bản cx 16). `orNull` rút 14 toán tử `??` → cx ≤10. Rewire 2 trang import bản duy nhất (xoá ~60 dòng trùng). +11 test (`src/tests/server/genealogy/person-mapper.test.ts`).
+- [x] `src/server/clients/form-values.ts` (mới, thuần): `CLIENT_FORM_DEFAULTS` + `toClientFormValues` + `orEmpty` — nghiệp vụ map form khách hàng rời khỏi `useEffect` của `useClientSheetForm` (cx 16 → hook 3 dòng điều phối). +8 test.
+- [x] `src/app/(app)/clients/_components/use-client-submit.ts` (mới): tách submit (transition + toast) → hook chính 90 → **24 dòng** (bỏ nợ `max-lines`).
+- [x] **[P0] Build production đỏ tại HEAD**: `finance/_components/invoice-request-row.tsx` + `invoice-request-process-dialog.tsx` có **2 directive `"use client"` trong cùng 1 file** (dòng 1 và dòng ~237/47 — tàn dự nối file từ AUTO-74/78) → Turbopack chặn toàn bộ `npm run build` (git log xác nhận lần tách ở commit `a4ed4aa`). Bỏ đúng dòng directive trùng, giữ 100% license header → **build PASS**.
+- [x] Bẫy bắt được khi chạy `tsc`: file test auto-sinh `execute-request-lib.test.ts` dùng `ApiErrorCode.INTERNAL_ERROR`/`BAD_GATEWAY` (**không tồn tại**, enum chỉ có `SERVER_ERROR`) nhưng vitest vẫn PASS giả vì cả hai vế đều `undefined`. Đã sửa + bỏ import `vi` không dùng.
+- [x] Bài học (ghi `AGENT_PROFILE.md`): tách khối nhiều `??` sang hàm thuần **không tự giảm cx** — phải rút toán tử qua helper (`orEmpty`/`orNull`), và phải đo lại eslint sau mỗi lần tách (lặp lại bài học `manifestRelated` của AUTO-80).
+
+**Cổng chất lượng**: typecheck PASS (0 lỗi — bắt được 5 lỗi kiểu trong file test auto-sinh); prisma:validate PASS; **vitest 2557 pass / 1 skip / 0 fail** (+19); lint **438 → 433 errors / 156 → 154 warnings**; **`npm run build` PASS** (trước chu kỳ: **ĐỎ**).
+
+**Xác minh đường vàng**: khởi động lại `shelink-db` (postgres của repo — cổng 5432 trước đó bị `server-postgres-1` của project `zigitios` chiếm, đã dừng lại đúng trạng thái ban đầu). `/login` **200**; `/genealogy`, `/genealogy/persons`, `/clients`, `/finance`, `/intakes` → **307 về `/login?callbackUrl`** đúng guard; dev log không lỗi runtime. **Chưa vào được trang có session**: DB dev chỉ có `admin@shelink.local`, không khớp tài liệu `docs/HANDOFF.md` (`admin@lawlink.local` / `ChangeMe!2026`) — cần chủ sở hưởn cấp mật khẩu hoặc duyệt reset (không tự ý đổi mật khẩu DB).
+
+**Kế tiếp (AUTO-84)**: (a) nếu chủ sở hưởn duyệt gate `.ts` 30→40 thì dọn nợ `max-lines-per-function` `.ts` (239 lỗi) sẽ hiệu quả hơn nhiều; (b) nếu không, ưu tiên tiếp ≈137 lỗi `complexity` — mục tiêu tiếp theo trong `src/app/(app)/matters/_components/matters-view.tsx` (cx 28/21/14), `DocumentReviewDialog` (cx 28), `IntakeDetailPage` (cx 28), `MemberForm.tsx` (cx 56/41 — file gốc của bản copy `domain/members/MemberForm.tsx`); (c) tạo `README.md` + `CHANGELOG.md` (hiện **không có** trong kho dù AGENTS §9 liệt kê).

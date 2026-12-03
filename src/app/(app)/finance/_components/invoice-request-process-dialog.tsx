@@ -44,7 +44,6 @@
  * This file is part of a derivative work based on the original MIT-licensed project.
  * Original author: 叶森 (Sen Ye) - Copyright 2026
  */
-"use client";
 
 import { useState, useTransition, useRef } from "react";
 import Link from "next/link";

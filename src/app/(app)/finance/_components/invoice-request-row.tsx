@@ -234,7 +234,6 @@ function RowActions({ r, canApprove, onReject, onProcess }: {
  * This file is part of a derivative work based on the original MIT-licensed project.
  * Original author: 叶森 (Sen Ye) - Copyright 2026
  */
-"use client";
 
 import Link from "next/link";
 import { Clock, CheckCircle2, XCircle, Download, FileCheck2, FileText } from "lucide-react";

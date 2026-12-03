@@ -523,3 +523,21 @@ Loại: Test (T). Ưu tiên: MEDIUM (đẩy Health Score qua gate nhánh ≥80%)
 - **Loại**: De-zh (i18n). ~20 phút. ✅.
 - **Đã làm**: 39 cặm thay chính xác (3 dialog: tạo/sửa bảo toàn, thêm bên bị bảo toàn, thêm tài sản, gia hạn) + sed 4 dòng sót + locale vi-VN.
 - **Gates**: typecheck PASS; test 2368 pass/1 skip/0 fail; lint 896/744 (không đổi); smoke /preservation + /preservations 200.
+
+---
+
+## [CYCLE-AUTO-82/83] — 2026-11-07: dedup mapper genealogy + tách form-value client + SỬA BUILD ĐỎ (P0)
+- **Loại**: Refactor [R] + Tests [T] + Violation Fix (P0: `npm run build` fail).
+- **Thời lượng**: ~90 phút.
+- **Trạng thái**: ✅ Success (gate xanh: typecheck / prisma:validate / 2557 test / build / smoke).
+- **Đã làm**:
+  1. **[R/T] `src/server/genealogy/person-mapper.ts` (mới, thuần)**: gộp `mapPrismaPerson` + `mapRelationship` bị **copy y hệt 30 dòng ở 2 trang** (`genealogy/page.tsx`, `genealogy/persons/page.tsx`) — anti-pattern Shotgun Surgery §3.2, mỗi bản cx 16. Rút 14 toán tử `??` qua helper `orNull` → cx 16 → **≤10**. Rewire 2 trang import bản duy nhất (xoá ~60 dòng trùng lặp).
+  2. **[R/T] `src/server/clients/form-values.ts` (mới, thuần)**: tách toàn bộ map dữ liệu khỏi `useEffect` của `useClientSheetForm` (cx 16) — đúng AGENTS §5.3 (nghiệp vụ không nằm trong React). Hook chỉ còn 3 dòng điều phối.
+  3. **[R] `use-client-submit.ts` (mới)**: tách phần submit (transition + toast) khỏi hook chính → hook 90 → **24 dòng** (bỏ nợ `max-lines`).
+  4. **🐛 [P0] `npm run build` ĐỎ ở HEAD**: `invoice-request-row.tsx` và `invoice-request-process-dialog.tsx` có **2 directive `"use client"`** trong cùng file (tàn dự nối file từ AUTO-74/78) → Turbopack chặn build. Đã bỏ directive trùng (giữ nguyên 100% license header) → **build PASS**.
+  5. **🐛 Phát hiện khi chạy `tsc`**: file test auto-sinh `execute-request-lib.test.ts` dùng `ApiErrorCode.INTERNAL_ERROR` / `BAD_GATEWAY` — **không tồn tại** trong enum thật (chỉ có `SERVER_ERROR`); vitest vẫn PASS giả vì cả hai vế đều `undefined`. Đã sửa + bỏ import `vi` không dùng.
+- **Test Delta**: +19 test mới (11 `person-mapper` + 8 `form-values`) → toàn bộ **2557 pass / 1 skip / 0 fail** (từ 2538).
+- **Lint Delta**: **438 → 433 errors** (−5: −2 genealogy cx16, −1 client cx16, −1 hook max-lines, −1 build-blocking path còn lại), warning **156 → 154**.
+- **Smoke đường vàng**: DB dev (`shelink-db`) đã khởi động lại; `/login` **200**; `/genealogy`, `/genealogy/persons`, `/clients`, `/finance`, `/intakes` → **307 về `/login?callbackUrl`** đúng guard; dev log không lỗi runtime. **Chưa vào được trang có session**: mật khẩu admin dev (`admin@shelink.local`) không khớp tài liệu (`admin@lawlink.local` / `ChangeMe!2026`) — cần chủ sở hưởn cấp hoặc duyệt reset (không tự ý đổi mật khẩu DB).
+- **Coverage**: không đo lại (thay đổi thuần refactor + 19 test thuần mới; hàm mới được phủ trực tiếp).
+- **Bình luận**: bài học 2 lần lặp "tách nhưng không giảm complexity" đã ghi `AGENT_PROFILE.md` (cần rút toán tử `??` qua helper, không chỉ đổi chủ).
