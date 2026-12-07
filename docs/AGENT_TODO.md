@@ -173,6 +173,20 @@ Loại: Fix + Feature-hoàn-thiện + Tests [T]. Không đổi schema (chỉ t�
 
 **Ghi chú**: `vp-guide.md` (file lạ, không thuộc stack dự án) — chưa xoá, chờ chủ sở hữu quyết định.
 
+### [CYCLE-AUTO-88] — 2026-12-07: [R] Giảm complexity/line-count: intakes detail, reports export, matter-import
+Loại: Refactor [R]. Không đổi schema/migration, không đổi hành vi (toàn bộ 2665 test pass).
+
+**Đã làm**:
+- `server/reports/export-xlsx.ts`: tách `queryMatters/queryFees/matterRow/feeRow/addSheet` (dùng chung cho 4 sheet) — buildReportWorkbook 180→~25 dòng; `feeRow` complexity 14→≤10 (orEmpty thay chuỗi `??`).
+- `lib/imports/matter-import.ts`: `validateRow` cx 20 → tách `requiredField`/`requiredEnum`/`optionalDate`/`optionalAmount`/`parseIdentityFields`/`parseCategoryAndStatus`/`buildNormalizedRow`; complexity & length đạt gate, test hiện có (49) giữ nguyên xanh.
+- `(app)/intakes/[id]/page.tsx` (cx 28, 162 dòng): tách `IntakeHeader`, `PartiesSection`, `load-latest-check.ts` (join hit→matter + quyền xem, types từ getIntakeById); page giờ ~45 dòng, cx ≤ 2.
+- `conflict-section.tsx` (241 dòng, cx 18): tách `conflict-hit-card.tsx` (HitCard/MatterFacts/HitMatter/InfoBar/Field), `conflict-panels.tsx` (CheckSummary/SameNameHints/IdMatchedHints/ConclusionPanel/NoHitsNotice) + `buildCheckQueries` — section còn ~90 dòng, cx ≤ 10.
+- `intake-actions.tsx`: tách `use-intake-actions.ts` + `intake-actions-io.ts` (resubmit/convert/confirm + validateReason); DIALOG_COPY tách khỏi JSX; dead `openDialog`/confirm logic gộp.
+- Đồng nhất format ngày `vi-VN` (trước còn vài chỗ zh-CN trong trang chi tiết tiếp nhận).
+- IntakeHeader.tsx + load-latest-check.ts dùng đúng kiểu từ `getIntakeById` (bỏ `any`).
+
+**Cổng chất lượng**: typecheck PASS; vitest **2665 pass / 1 skip / 0 fail**; **build PASS**; dev server smoke `/intakes/[id]` 200, nội dung render đầy đủ (conflict check + các bên + breadcrumb), không lỗi runtime; lint toàn repo **388 → 372 lỗi** (0 lỗi ở thư mục vừa sửa).
+
 ## Chu kỳ đã hoàn thành (gần đây)
 
 ### [CYCLE-AUTO-62] — 2026-10-31: [R] finance/actions.ts: 10 lỗi → 1 (chỉ còn file>300)

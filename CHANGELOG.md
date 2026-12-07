@@ -51,6 +51,12 @@
 - Comment khởi tạo ticket + `createdBy` hiển thị ở header chi tiết (trước đây thiếu include).
 - Tách `ticket-styles.ts` dùng chung (STATUS/PRIORITY/CHANNEL) — gỡ trùng lặp 2 file.
 
+### Refactor (2026-12-07, AUTO-88)
+- Tách `intakes/[id]` thành `intake-header`, `parties-section`, `load-latest-check`,
+  `conflict-hit-card`, `conflict-panels`, `use-intake-actions` — giảm từ cx 18–28 xuống ≤10.
+- `export-xlsx` + `matter-import`: tách hàm nhỏ, bỏ chuỗi `??` rối; giữ nguyên test hiện có.
+- Lint toàn repo 388 → 372 lỗi; không đổi hành vi (2665 test pass).
+
 ### Migration
 - `20261207062917_tickets_client_satisfaction` (3 bảng + 3 enum, thuần cộng thêm):
   **đã áp dụng trên DB dev** (2026-12-07). Production cần chạy `npx prisma migrate deploy` khi deploy.

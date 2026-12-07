@@ -28,152 +28,160 @@ import { matterCategoryLabel, matterStatusLabel } from "@/lib/enums";
 import type { ReportPeriod } from "./queries";
 import { getReportData } from "./queries";
 
+const isoDate = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "");
+const orEmpty = (v?: string | null) => v ?? "";
+
+const MATTERS_COLUMNS = [
+  { header: "Mã vụ án", key: "code", width: 14 },
+  { header: "Tiêu đề", key: "title", width: 36 },
+  { header: "Loại", key: "category", width: 8 },
+  { header: "Nguyên cáo", key: "cause", width: 18 },
+  { header: "Khách hàng", key: "client", width: 18 },
+  { header: "Luật sư phụ trách", key: "owner", width: 10 },
+  { header: "Trạng thái", key: "status", width: 10 },
+  { header: "Ngày nhận", key: "createdAt", width: 12 },
+  { header: "Ngày kết thúc", key: "closedAt", width: 12 },
+  { header: "Ngày lưu trữ", key: "archivedAt", width: 12 }
+];
+
+const FEES_COLUMNS = [
+  { header: "Ngày thu", key: "occurredAt", width: 12 },
+  { header: "Số tiền", key: "amount", width: 14 },
+  { header: "Khách hàng", key: "client", width: 18 },
+  { header: "Mã vụ án", key: "matterCode", width: 14 },
+  { header: "Tiêu đề vụ án", key: "matterTitle", width: 36 },
+  { header: "Luật sư phụ trách", key: "owner", width: 10 },
+  { header: "Bên trả", key: "payer", width: 18 },
+  { header: "Số hóa đơn", key: "invoiceNo", width: 18 },
+  { header: "Hình thức thu", key: "method", width: 12 }
+];
+
+const LAWYER_COLUMNS = [
+  { header: "Luật sư", key: "name", width: 12 },
+  { header: "Nhận mới kỳ này", key: "owned", width: 12 },
+  { header: "Đã kết thúc kỳ này", key: "closed", width: 12 },
+  { header: "Số thu kỳ này", key: "received", width: 18 }
+];
+
+const DEBT_COLUMNS = [
+  { header: "Khách hàng", key: "name", width: 24 },
+  { header: "Có thu", key: "receivable", width: 14 },
+  { header: "Đã thu", key: "received", width: 14 },
+  { header: "Còn thiếu", key: "balance", width: 14 }
+];
+
+type Row = Record<string, string | number>;
+
+/** Tạo sheet chuẩn: cột + rows + bold header + format số cho các cột tiền. */
+function addSheet(
+  wb: ExcelJS.Workbook,
+  name: string,
+  columns: { header: string; key: string; width: number }[],
+  rows: Row[],
+  numericCols: string[] = []
+) {
+  const sheet = wb.addWorksheet(name);
+  sheet.columns = columns;
+  for (const row of rows) sheet.addRow(row);
+  sheet.getRow(1).font = { bold: true };
+  for (const key of numericCols) sheet.getColumn(key).numFmt = "#,##0.00";
+}
+
+const MATTER_SELECT = {
+  internalCode: true,
+  title: true,
+  category: true,
+  status: true,
+  createdAt: true,
+  closedAt: true,
+  archivedAt: true,
+  owner: { select: { name: true } },
+  primaryClient: { select: { name: true } },
+  cause: { select: { name: true } }
+} as const;
+
+async function queryMatters(period: ReportPeriod) {
+  return prisma.matter.findMany({
+    where: { createdAt: { gte: period.start, lt: period.end }, deletedAt: null },
+    select: MATTER_SELECT,
+    orderBy: { createdAt: "asc" }
+  });
+}
+
+function matterRow(m: Awaited<ReturnType<typeof queryMatters>>[number]): Row {
+  return {
+    code: m.internalCode,
+    title: m.title,
+    category: matterCategoryLabel[m.category],
+    cause: orEmpty(m.cause?.name),
+    client: orEmpty(m.primaryClient?.name),
+    owner: orEmpty(m.owner?.name),
+    status: matterStatusLabel[m.status],
+    createdAt: isoDate(m.createdAt),
+    closedAt: isoDate(m.closedAt),
+    archivedAt: isoDate(m.archivedAt)
+  };
+}
+
+const FEE_SELECT = {
+  occurredAt: true,
+  amount: true,
+  payerOrPayee: true,
+  invoiceNo: true,
+  method: true,
+  matter: {
+    select: {
+      internalCode: true,
+      title: true,
+      primaryClient: { select: { name: true } },
+      owner: { select: { name: true } }
+    }
+  }
+} as const;
+
+async function queryFees(period: ReportPeriod) {
+  return prisma.feeEntry.findMany({
+    where: { type: "RECEIVED", occurredAt: { gte: period.start, lt: period.end } },
+    select: FEE_SELECT,
+    orderBy: { occurredAt: "asc" }
+  });
+}
+
+function feeRow(f: Awaited<ReturnType<typeof queryFees>>[number]): Row {
+  return {
+    occurredAt: isoDate(f.occurredAt),
+    amount: Number(f.amount),
+    client: orEmpty(f.matter?.primaryClient?.name),
+    matterCode: orEmpty(f.matter?.internalCode),
+    matterTitle: orEmpty(f.matter?.title),
+    owner: orEmpty(f.matter?.owner?.name),
+    payer: orEmpty(f.payerOrPayee),
+    invoiceNo: orEmpty(f.invoiceNo),
+    method: f.method ?? ""
+  };
+}
+
 export async function buildReportWorkbook(period: ReportPeriod): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "LawLink";
   wb.created = new Date();
 
-  // Sheet 1: Danh sách vụ án (tiếp nhận mới kỳ này)
-  const matters = await prisma.matter.findMany({
-    where: {
-      createdAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    },
-    select: {
-      internalCode: true,
-      title: true,
-      category: true,
-      status: true,
-      createdAt: true,
-      closedAt: true,
-      archivedAt: true,
-      owner: { select: { name: true } },
-      primaryClient: { select: { name: true } },
-      cause: { select: { name: true } }
-    },
-    orderBy: { createdAt: "asc" }
-  });
+  const matters = await queryMatters(period);
+  addSheet(wb, "Danh sách vụ án", MATTERS_COLUMNS, matters.map(matterRow));
 
-  const sheetMatters = wb.addWorksheet("Danh sách vụ án");
-  sheetMatters.columns = [
-    { header: "Mã vụ án", key: "code", width: 14 },
-    { header: "Tiêu đề", key: "title", width: 36 },
-    { header: "Loại", key: "category", width: 8 },
-    { header: "Nguyên cáo", key: "cause", width: 18 },
-    { header: "Khách hàng", key: "client", width: 18 },
-    { header: "Luật sư phụ trách", key: "owner", width: 10 },
-    { header: "Trạng thái", key: "status", width: 10 },
-    { header: "Ngày nhận", key: "createdAt", width: 12 },
-    { header: "Ngày kết thúc", key: "closedAt", width: 12 },
-    { header: "Ngày lưu trữ", key: "archivedAt", width: 12 }
-  ];
-  for (const m of matters) {
-    sheetMatters.addRow({
-      code: m.internalCode,
-      title: m.title,
-      category: matterCategoryLabel[m.category],
-      cause: m.cause?.name ?? "",
-      client: m.primaryClient?.name ?? "",
-      owner: m.owner?.name ?? "",
-      status: matterStatusLabel[m.status],
-      createdAt: m.createdAt.toISOString().slice(0, 10),
-      closedAt: m.closedAt ? m.closedAt.toISOString().slice(0, 10) : "",
-      archivedAt: m.archivedAt ? m.archivedAt.toISOString().slice(0, 10) : ""
-    });
-  }
-  sheetMatters.getRow(1).font = { bold: true };
+  const fees = await queryFees(period);
+  addSheet(wb, "Chi tiết thu", FEES_COLUMNS, fees.map(feeRow), ["amount"]);
 
-  // Sheet 2: Chi tiết thu
-  const receivedFees = await prisma.feeEntry.findMany({
-    where: {
-      type: "RECEIVED",
-      occurredAt: { gte: period.start, lt: period.end }
-    },
-    select: {
-      occurredAt: true,
-      amount: true,
-      payerOrPayee: true,
-      invoiceNo: true,
-      method: true,
-      matter: {
-        select: {
-          internalCode: true,
-          title: true,
-          primaryClient: { select: { name: true } },
-          owner: { select: { name: true } }
-        }
-      }
-    },
-    orderBy: { occurredAt: "asc" }
-  });
-  const sheetFees = wb.addWorksheet("Chi tiết thu");
-  sheetFees.columns = [
-    { header: "Ngày thu", key: "occurredAt", width: 12 },
-    { header: "Số tiền", key: "amount", width: 14 },
-    { header: "Khách hàng", key: "client", width: 18 },
-    { header: "Mã vụ án", key: "matterCode", width: 14 },
-    { header: "Tiêu đề vụ án", key: "matterTitle", width: 36 },
-    { header: "Luật sư phụ trách", key: "owner", width: 10 },
-    { header: "Bên trả", key: "payer", width: 18 },
-    { header: "Số hóa đơn", key: "invoiceNo", width: 18 },
-    { header: "Hình thức thu", key: "method", width: 12 }
-  ];
-  for (const f of receivedFees) {
-    sheetFees.addRow({
-      occurredAt: f.occurredAt.toISOString().slice(0, 10),
-      amount: Number(f.amount),
-      client: f.matter?.primaryClient?.name ?? "",
-      matterCode: f.matter?.internalCode ?? "",
-      matterTitle: f.matter?.title ?? "",
-      owner: f.matter?.owner?.name ?? "",
-      payer: f.payerOrPayee ?? "",
-      invoiceNo: f.invoiceNo ?? "",
-      method: f.method ?? ""
-    });
-  }
-  sheetFees.getRow(1).font = { bold: true };
-  sheetFees.getColumn("amount").numFmt = "#,##0.00";
-
-  // Sheet 3: Sản lượng luật sư (dữ liệu đã tổng hợp từ getReportData, tránh tính lại)
   const data = await getReportData(period);
-  const sheetLawyer = wb.addWorksheet("Sản lượng luật sư");
-  sheetLawyer.columns = [
-    { header: "Luật sư", key: "name", width: 12 },
-    { header: "Nhận mới kỳ này", key: "owned", width: 12 },
-    { header: "Đã kết thúc kỳ này", key: "closed", width: 12 },
-    { header: "Số thu kỳ này", key: "received", width: 18 }
-  ];
-  for (const row of data.byLawyer) {
-    sheetLawyer.addRow({
-      name: row.name,
-      owned: row.ownedCount,
-      closed: row.closedCount,
-      received: row.receivedAmount
-    });
-  }
-  sheetLawyer.getRow(1).font = { bold: true };
-  sheetLawyer.getColumn("received").numFmt = "#,##0.00";
+  const lawyerRows = data.byLawyer.map((r) => ({
+    name: r.name,
+    owned: r.ownedCount,
+    closed: r.closedCount,
+    received: r.receivedAmount
+  }));
+  addSheet(wb, "Sản lượng luật sư", LAWYER_COLUMNS, lawyerRows, ["received"]);
 
-  // Sheet 4: Công nợ khách hàng (bổ sung thêm, luật sư thường dùng)
-  const sheetClient = wb.addWorksheet("Công nợ khách hàng");
-  sheetClient.columns = [
-    { header: "Khách hàng", key: "name", width: 24 },
-    { header: "Có thu", key: "receivable", width: 14 },
-    { header: "Đã thu", key: "received", width: 14 },
-    { header: "Còn thiếu", key: "balance", width: 14 }
-  ];
-  for (const row of data.byClientReceivable) {
-    sheetClient.addRow({
-      name: row.name,
-      receivable: row.receivable,
-      received: row.received,
-      balance: row.balance
-    });
-  }
-  sheetClient.getRow(1).font = { bold: true };
-  ["receivable", "received", "balance"].forEach((k) => {
-    sheetClient.getColumn(k).numFmt = "#,##0.00";
-  });
+  addSheet(wb, "Công nợ khách hàng", DEBT_COLUMNS, data.byClientReceivable, ["receivable", "received", "balance"]);
 
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf);

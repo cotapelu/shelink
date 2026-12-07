@@ -146,71 +146,126 @@ export interface RowValidation {
   normalized: NormalizedRow | null;
 }
 
+/** Kiểm tra trường bắt buộc; trả về giá trị (có thể rỗng) và ghi lỗi nếu thiếu. */
+function requiredField(raw: RawRow, key: string, missingMsg: string, errors: string[]): string {
+  const value = (raw[key] ?? "").trim();
+  if (!value) errors.push(missingMsg);
+  return value;
+}
+
+/** Parse trường enum bắt buộc: báo lỗi thiếu hoặc không nhận diện được. */
+function requiredEnum<T>(
+  raw: RawRow,
+  key: string,
+  parse: (text: string) => T | null,
+  missingMsg: string,
+  invalidMsg: (text: string) => string,
+  errors: string[]
+): T | null {
+  const text = (raw[key] ?? "").trim();
+  if (!text) {
+    errors.push(missingMsg);
+    return null;
+  }
+  const value = parse(text);
+  if (!value) errors.push(invalidMsg(text));
+  return value;
+}
+
+/** Parse trường số tiền không bắt buộc. */
+function optionalAmount(raw: RawRow, key: string, errors: string[]): number | null {
+  const text = (raw[key] ?? "").trim();
+  if (!text) return null;
+  const amount = parseAmount(text);
+  if (amount === null) errors.push(`Giá trị yêu cầu「${text}」không phải số hợp lệ`);
+  return amount;
+}
+
+/** Parse trường ngày không bắt buộc. */
+function optionalDate(raw: RawRow, key: string, errors: string[]): Date | null {
+  const text = (raw[key] ?? "").trim();
+  if (!text) return null;
+  const date = parseImportDate(text);
+  if (!date) errors.push(`Ngày nhận vụ án「${text}」định dạng phải là YYYY-MM-DD`);
+  return date;
+}
+
+/** Kiểm tra cấu trúc một dòng + chuẩn hoá enum/số/ngày (không gồm tra DB) */
+/** 4 trường định danh bắt buộc (khách hàng / đối phương). */
+function parseIdentityFields(raw: RawRow, errors: string[]) {
+  return {
+    clientName: requiredField(raw, "clientName", "Thiếu tên khách hàng", errors),
+    clientIdNumber: requiredField(raw, "clientIdNumber", "Thiếu số căn cước khách hàng", errors),
+    opposingName: requiredField(raw, "opposingName", "Thiếu tên đối phương", errors),
+    opposingIdNumber: requiredField(raw, "opposingIdNumber", "Thiếu số căn cước đối phương", errors)
+  };
+}
+
+/** 2 trường enum bắt buộc: loại vụ án + trạng thái. */
+function parseCategoryAndStatus(raw: RawRow, errors: string[]) {
+  const category = requiredEnum(
+    raw, "category", parseCategoryLabel,
+    "Thiếu loại vụ án",
+    (t) => `Loại vụ án「${t}」không nhận diện được`,
+    errors
+  );
+  const status = requiredEnum(
+    raw, "status", parseStatusLabel,
+    "Thiếu trạng thái vụ án",
+    (t) => `Trạng thái vụ án「${t}」không nhận diện được (Đang xử lý/Đã kết thúc/Đã lưu trữ)`,
+    errors
+  );
+  return { category, status };
+}
+
 /** Kiểm tra cấu trúc một dòng + chuẩn hoá enum/số/ngày (không gồm tra DB) */
 export function validateRow(raw: RawRow): RowValidation {
   const errors: string[] = [];
-  const get = (k: string) => (raw[k] ?? "").trim();
 
-  const clientName = get("clientName");
-  const clientIdNumber = get("clientIdNumber");
-  const opposingName = get("opposingName");
-  const opposingIdNumber = get("opposingIdNumber");
-  if (!clientName) errors.push("Thiếu tên khách hàng");
-  if (!clientIdNumber) errors.push("Thiếu số căn cước khách hàng");
-  if (!opposingName) errors.push("Thiếu tên đối phương");
-  if (!opposingIdNumber) errors.push("Thiếu số căn cước đối phương");
-
-  const categoryText = get("category");
-  const category = parseCategoryLabel(categoryText);
-  if (!categoryText) errors.push("Thiếu loại vụ án");
-  else if (!category) errors.push(`Loại vụ án「${categoryText}」không nhận diện được`);
-
-  const statusText = get("status");
-  const status = parseStatusLabel(statusText);
-  if (!statusText) errors.push("Thiếu trạng thái vụ án");
-  else if (!status) errors.push(`Trạng thái vụ án「${statusText}」không nhận diện được (Đang xử lý/Đã kết thúc/Đã lưu trữ)`);
-
-  const intakeText = get("intakeDate");
-  let intakeDate: Date | null = null;
-  if (intakeText) {
-    intakeDate = parseImportDate(intakeText);
-    if (!intakeDate) errors.push(`Ngày nhận vụ án「${intakeText}」định dạng phải là YYYY-MM-DD`);
-  }
-
-  const amountText = get("claimAmount");
-  let claimAmount: number | null = null;
-  if (amountText) {
-    claimAmount = parseAmount(amountText);
-    if (claimAmount === null) errors.push(`Giá trị yêu cầu「${amountText}」không phải số hợp lệ`);
-  }
+  const identity = parseIdentityFields(raw, errors);
+  const { category, status } = parseCategoryAndStatus(raw, errors);
+  const intakeDate = optionalDate(raw, "intakeDate", errors);
+  const claimAmount = optionalAmount(raw, "claimAmount", errors);
 
   if (errors.length > 0 || !category || !status) {
     return { errors, normalized: null };
   }
 
-  const ownerEmail = get("ownerEmail") || null;
-  const causeText = get("cause") || null;
-  const jurisdiction = get("jurisdiction") || null;
-  const clientPhone = get("clientPhone") || null;
-
   return {
     errors,
-    normalized: {
-      clientName,
-      clientIdNumber,
-      clientType: parseClientType(get("clientType")),
-      clientPhone,
-      opposingName,
-      opposingIdNumber,
-      opposingPartyType: parsePartyType(get("opposingType")),
-      clientPartyType: parsePartyType(get("clientType")),
+    normalized: buildNormalizedRow(raw, {
+      ...identity,
       category,
       status,
-      ownerEmail,
       intakeDate,
-      causeText,
-      claimAmount,
-      jurisdiction
-    }
+      claimAmount
+    })
+  };
+}
+
+/** Gom các trường đã parse thành NormalizedRow (tách khỏi validateRow để giữ hàm ngắn). */
+function buildNormalizedRow(
+  raw: RawRow,
+  base: {
+    clientName: string;
+    clientIdNumber: string;
+    opposingName: string;
+    opposingIdNumber: string;
+    category: MatterCategory;
+    status: MatterStatus;
+    intakeDate: Date | null;
+    claimAmount: number | null;
+  }
+): NormalizedRow {
+  const get = (k: string) => (raw[k] ?? "").trim();
+  return {
+    ...base,
+    clientType: parseClientType(get("clientType")),
+    clientPhone: get("clientPhone") || null,
+    opposingPartyType: parsePartyType(get("opposingType")),
+    clientPartyType: parsePartyType(get("clientType")),
+    ownerEmail: get("ownerEmail") || null,
+    causeText: get("cause") || null,
+    jurisdiction: get("jurisdiction") || null
   };
 }
