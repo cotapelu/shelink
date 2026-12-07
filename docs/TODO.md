@@ -71,7 +71,7 @@
 | TD-A2 | Máy trạng thái Lead→Project: trạng thái thân thiện (thành công/thất bại/lý do), chuyển đổi giữ liệu | P0 | 3d |
 | TD-A3 | Module Báo giá (Quote): bản nháp/phê duyệt/gửi, version, PDF, hết hạn, chuyển Quote→Contract→Project | P0 | 7d |
 | TD-A4 | Module Hợp đồng (Contract): vòng đợi (nháp→review→ký→hiệu lực→gia hạn→hết hạn), điều khoản/nghĩa vụ, nhắc gia hạn | P0 | 7d |
-| TD-A5 | Khách hàng 360: timeline mọi tương tác (call/email/họp/phiếu), ticket/phiếu yêu cầu, điểm hài lòng (CSAT/NPS) | P1 | 5d |
+| TD-A5 | Khách hàng 360: timeline mọi tương tác (call/email/họp/phiếu) ✅ (AUTO-49), ticket/phiếu yêu cầu ✅ (CYCLE-2026-12-07), điểm hài lòng (CSAT/NPS) ✅ (CYCLE-2026-12-07) | P1 | 5d |
 | TD-A6 | Đối tác/Nhà cung cấp (Party) cho thương mại: hợp đồng mua, điều khoản thanh toán, đánh giá | P1 | 4d |
 | TD-A7 | Marketing lite: chiến dịch, nguồn giới thiệu (UTM/referral), báo cáo chuyển đổi theo kênh | P2 | 4d |
 | TD-A8 | Email hai chiều: gửi từ app, đồng bộ hộp thư (IMAP), tự động gắn vào khách hàng/dự án | P1 | 8d |

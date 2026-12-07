@@ -152,6 +152,27 @@ Thử tách + **re-export named** từ module `"use server"` → Turbopack (Next
 - **Cổng**: typecheck PASS; prisma:validate PASS; test 2338 pass/1 skip/0 fail; lint **911 (759)** (-1); smoke `/finance` 200 + `/matters/[id]` 200.
 - **Tiếp (AUTO-65)**: `server/seals/actions.ts` (16 lỗi), `matters/export-xlsx.ts` (13).
 
+### [CYCLE-TICKETS-FIX] — 2026-12-07: Sửa module Tickets sau commit cb45b8d (route sai chỗ + IDOR + migration thiếu)
+Loại: Fix + Feature-hoàn-thiện + Tests [T]. Không đổi schema (chỉ tạo file migration, CHƯA áp dụng).
+
+**Ngữ cảnh**: commit cb45b8d commit ticket system nhưng: (1) toàn bộ trang/component nằm trong thư mục literal `src/app/\(app\)/` (backslash) thay vì `(app)` → route không tồn tại; (2) migration cho 3 model mới (ClientTicket/TicketComment/ClientSatisfaction) chưa được tạo/áp dụng → DB thiếu bảng, `/clients/[id]` (timeline) và `/tickets` lỗi runtime; (3) IDOR: `getTicket`/`addTicketComment` không kiểm tra quyền đúng (so sánh user.id với clientId); (4) form tạo ticket hỏng toàn bộ Select; (5) nav thiếu entry.
+
+**Đã làm**:
+- [x] `git mv` toàn bộ file từ `src/app/\(app\)/` về `src/app/(app)/tickets/`; giữ bản `ticket-comments.tsx` dùng API `Checkbox` đúng (bản kia dùng `CheckboxInput` không tồn tại); xoá thư mục escape thừa.
+- [x] `server/tickets/actions.ts` viết lại: `getTicket`/`addTicketComment` dùng phạm vi `clientVisibilityFilter` (như `/clients`); `updateTicket`/`deleteTicket` dùng `isManager` (bỏ role ma `OWNER`/`MANAGER`); `createTicket` kiểm tra khách hàng tồn tại + hiển thị được, contact thuộc client, matter tồn tại; `updateTicket` không lọt `id` vào update data; include `createdBy` cho header.
+- [x] `csat-actions.ts`: bỏ role ma; validate ticket thuộc client khi gắn CSAT vào ticket; `clientVisibilityFilter` cho `listCSAT`; chặn CSAT cho khách ngoài phạm vi; `revalidatePath(`/clients/${clientId}`)` thay literal `[id]`.
+- [x] UI: `ticket-form-sheet.tsx` viết lại bằng `Controller` (Select Radix không nhận `register`/value rỗng); nạp liên hệ/dự án theo khách hàng đã chọn (qua `getClientById`); colleagues qua prop từ server page; đóng dialog + `router.refresh()` sau tạo. `tickets/page.tsx`: pageSize 200→100 (trần zod), pass `colleagues`, bỏ cast `as never`, Link thay `<a>`. `ticket-comments.tsx`: checkbox "ghi chú nội bộ" dùng `watch/setValue` (trước đây không bao giờ bật). Tách `ticket-styles.ts` (STATUS/PRIORITY/CHANNEL) dùng chung 2 component.
+- [x] Nav: thêm "Phiếu yêu cầu" `/tickets` (LifeBuoy) vào `primaryNav`.
+- [x] Migration `20261207062917_tickets_client_satisfaction` tạo bằng `migrate dev --create-only`, đã duyệt và **áp dụng lên DB dev** (2026-12-07, `migrate deploy`). Production cần `prisma migrate deploy` khi deploy.
+- [x] Test: `src/tests/server/tickets/actions.test.ts` — 16 test (phân quyền list/get/comment/update/delete, create flow, CSAT validation).
+- [x] Docs: DATA-MODEL §4.34, TODO TD-A5 ✅, CHANGELOG, PRD không đổi (không có mục ticket).
+
+**Cổng chất lượng**: typecheck PASS; vitest tickets 16/16 pass; full suite PASS (xem CHANGELOG); build PASS (chạy cuối phiên).
+
+**Xác minh sau khi áp migration + bật dev server**: đăng nhập admin dev OK (cookie NextAuth); `/` 200, `/tickets` 200 (render "Ticket khách hàng", empty-state đúng), `/clients/[id]` 200 (trước đây 500), `/tickets/<id-sai>` 404 đúng chuẩn; `/login` 200 khi chưa đăng nhập.
+
+**Ghi chú**: `vp-guide.md` (file lạ, không thuộc stack dự án) — chưa xoá, chờ chủ sở hữu quyết định.
+
 ## Chu kỳ đã hoàn thành (gần đây)
 
 ### [CYCLE-AUTO-62] — 2026-10-31: [R] finance/actions.ts: 10 lỗi → 1 (chỉ còn file>300)

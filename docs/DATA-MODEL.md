@@ -290,6 +290,15 @@ User ──(member of)── Dự án (Matter) ──┬── CauseOfAction (th
 - Trùng lịch: chỉ chặn **cùng một người, ngày giao nhau, trạng thái SUBMITTED/APPROVED** (>0 highlight cảnh báo ở UI, không rollback cứng phép đã duyệt).
 - Không sinh bảng con; liên kết `User` (2 quan hệ: người xin + người duyệt).
 
+### 4.34 Phiếu yêu cầu khách hàng (ClientTicket / TicketComment / ClientSatisfaction) — mới GĐ2 (TD-A5)
+
+- **ClientTicket**: `code` (`TKT-{NĂM}-{4 số}`, sinh qua `nextSequenceCode`), `title`, `description?`, `status (TicketStatus: OPEN/IN_PROGRESS/WAITING_CUSTOMER/RESOLVED/CLOSED/CANCELLED)`, `priority (LOW/MEDIUM/HIGH/URGENT)`, `channel (EMAIL/PHONE/PORTAL/CHAT/WALK_IN/OTHER)`, `clientId → Client`, `contactId? → Contact?`, `matterId? → Matter?`, `assigneeId? → User?`, `createdById → User`, `resolvedAt?/closedAt?` (tự set khi chuyển RESOLVED/CLOSED), `deletedAt?` (xoá mềm). Mã số sinh nguyên tử qua `SystemSetting` (như Quote/Contract).
+- **TicketComment**: `ticketId → ClientTicket` (cascade), `authorId → User`, `content`, `isInternal` (true = ghi chú nội bộ, khách không thấy).
+- **ClientSatisfaction**: `clientId`, `matterId?`, `ticketId?`, `type` (`CSAT`|`NPS`), `score` (CSAT 1–5, NPS 0–10, validate ở server), `comment?`, `respondedAt`.
+- Phân quyền: ADMIN/PRINCIPAL_LAWYER toàn quyền; vai trò khác chỉ thấy ticket/CSAT của khách hàng mình nhìn thấy được (`clientVisibilityFilter` — cùng quy tắc với `/clients`). Tạo ticket: mọi vai trò đã đăng nhập (phạm vi khách hàng nhìn thấy); sửa/xoá/đóng: chỉ quản lý.
+- UI: `/tickets` (danh sách + lọc trạng thái), `/tickets/[id]` (chi tiết + bình luận); CSAT/NPS gắn trên hồ sơ khách (`/clients/[id]`).
+- Migration: `20261207062917_tickets_client_satisfaction` (chỉ thêm bảng/enum mới, không sửa bảng cũ).
+
 ## 五、Quy tắc sinh mã nội bộ
 
 Định dạng: `LL-{NĂM}-{MÃ}-{4 số}`

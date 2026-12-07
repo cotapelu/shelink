@@ -34,6 +34,8 @@ export function TicketComments({ ticket }: TicketCommentsProps) {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors }
   } = useForm<{ content: string; isInternal: boolean }>({
     resolver: zodResolver(
@@ -112,7 +114,8 @@ export function TicketComments({ ticket }: TicketCommentsProps) {
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
             <Checkbox
-              {...register("isInternal")}
+              checked={watch("isInternal")}
+              onCheckedChange={(checked) => setValue("isInternal", checked === true)}
             />
             <span>Ghi chú nội bộ (khách không thấy)</span>
           </label>

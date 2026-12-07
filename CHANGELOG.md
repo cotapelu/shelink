@@ -19,6 +19,42 @@
 - Test mới: `person-mapper` (11), `clients/form-values` (8), `procedure-standings` (7),
   `lineage-algorithms` (15), `api/execute-request-lib` (19) — **+60 test**.
 
+### Đã thêm (phiên 2026-12-07)
+- **Phiếu yêu cầu khách hàng (ticket)**: `/tickets` (danh sách + lọc trạng thái) và `/tickets/[id]`
+  (chi tiết + bình luận nội bộ/khách), điều hướng sidebar "Phiếu yêu cầu". Model
+  `ClientTicket` / `TicketComment` / `ClientSatisfaction` + mã `TKT-{NĂM}-{4 số}`.
+  CSAT/NPS: ghi nhận/xóa/liệt kê theo khách hàng (`server/tickets/csat-actions.ts`).
+- `docs/DATA-MODEL.md` §4.34 (ticket + CSAT); PRD/TODO cập nhật TD-A5 ✅.
+
+### Đã sửa (phiên 2026-12-07)
+- **Route tickets bị hỏng hoàn toàn ở commit cb45b8d**: toàn bộ file trang/component nằm trong
+  thư mục tên `\(app\)` (literal backslash) thay vì `(app)` → route không tồn tại. Đã di chuyển
+  đúng chỗ; bỏ bản `ticket-comments.tsx` dùng API `CheckboxInput` không tồn tại (giữ bản đã sửa
+  ở đường dẫn thật).
+- **IDOR `getTicket`/`addTicketComment`**: `assertCanAccessTicket` so sánh `actor.id` với
+  `clientId` (luôn false với người ngoài) và `getTicket` không kiểm tra quyền → bất kỳ ai đăng
+  nhập đều đọc được mọi ticket; người hợp lệ lại không comment được. Đã thay bằng kiểm tra
+  phạm vi qua `clientVisibilityFilter` (cùng quy tắc `/clients`).
+- **Quyền chết do sai tên vai trò** (`OWNER`/`MANAGER` không tồn tại trong `UserRole`): thao tác
+  quản lý ticket/CSAT giờ dùng `isManager` (ADMIN / PRINCIPAL_LAWYER).
+- **CSAT**: kiểm tra ticket thuộc đúng khách hàng khi gắn vào ticket; `clientVisibilityFilter`
+  cho `listCSAT`; chặn CSAT cho khách ngoài phạm vi; `revalidatePath("/clients/[id]")` (literal,
+  không có tác dụng) → revalidate đúng trang khách hàng.
+- **Form tạo ticket**: các Select trước đây không chọn được (value hard-code `""`, Radix Select
+  cấm item rỗng; `register()` spread lên Radix Select không hoạt động) — viết lại bằng
+  `Controller`; nạp liên hệ/dự án theo khách hàng đã chọn; bước chọn người phụ trách dùng
+  `listActiveColleagues`; dialog đóng + `router.refresh()` sau khi tạo.
+- `tickets/page.tsx`: `listClients({pageSize: 200})` vượt trần 100 của zod schema → 500 khi mở
+  trang; đổi thành 100; truyền `colleagues` xuống form.
+- `ticket-form-sheet`/`ticket-comments`: checkbox "ghi chú nội bộ" không hoạt động
+  (`register` trên Radix Checkbox) — chuyển sang `watch/setValue`.
+- Comment khởi tạo ticket + `createdBy` hiển thị ở header chi tiết (trước đây thiếu include).
+- Tách `ticket-styles.ts` dùng chung (STATUS/PRIORITY/CHANNEL) — gỡ trùng lặp 2 file.
+
+### Migration
+- `20261207062917_tickets_client_satisfaction` (3 bảng + 3 enum, thuần cộng thêm):
+  **đã áp dụng trên DB dev** (2026-12-07). Production cần chạy `npx prisma migrate deploy` khi deploy.
+
 ### Đã sửa
 - **[P0] Build production đỏ**: 2 file finance có **2 directive `"use client"` trong cùng một file**
   (tàn dư nối file ở chu kỳ tách module) → Turbopack chặn toàn bộ `npm run build`.

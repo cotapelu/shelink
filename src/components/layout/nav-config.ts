@@ -36,6 +36,7 @@ import {
   Kanban,
   Plane,
   Network,
+  LifeBuoy,
 } from "lucide-react";
 
 export type NavItem = {
@@ -60,6 +61,7 @@ export const primaryNav: NavItem[] = [
   { label: "Chi phí", href: "/expenses", icon: Receipt },
   { label: "Nghỉ phép", href: "/leave", icon: Plane },
   { label: "Khách hàng", href: "/clients", icon: Users },
+  { label: "Phiếu yêu cầu", href: "/tickets", icon: LifeBuoy },
   { label: "Tài chính", href: "/finance", icon: Wallet },
   { label: "Lịch", href: "/schedule", icon: Calendar },
   { label: "Duyệt", href: "/approvals/seals", icon: ClipboardCheck }
