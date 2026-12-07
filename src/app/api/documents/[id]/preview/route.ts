@@ -24,6 +24,7 @@ import { prisma } from "@/lib/prisma";
 import { audit } from "@/server/audit";
 import { storage } from "@/lib/storage";
 import { decryptBuffer } from "@/lib/storage/crypto";
+import { documentAccessDenial } from "@/server/documents/access";
 import { officePreviewKind } from "@/lib/storage/mime-ext";
 
 export const runtime = "nodejs";
@@ -73,28 +74,30 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   });
   if (!doc) return NextResponse.json({ error: "Tài liệu không tồn tại" }, { status: 404 });
 
-  // Quyền: giống route download (ADMIN/luật sư chính xem hết; thành viên vụ án xem vụ mình; hợp đồng tiếp nhận giới hạn người liên quan)
-  if (session.user.role !== "ADMIN" && session.user.role !== "PRINCIPAL_LAWYER") {
-    if (doc.matterId) {
-      const member = await prisma.matterMember.findUnique({
-        where: { matterId_userId: { matterId: doc.matterId, userId: session.user.id } }
-      });
-      if (!member) return NextResponse.json({ error: "Không có quyền truy cập" }, { status: 403 });
-    } else if (doc.intakeId) {
-      const intake = await prisma.intake.findUnique({
-        where: { id: doc.intakeId },
-        select: { createdById: true, ownerUserId: true, coUserIds: true }
-      });
-      const uid = session.user.id;
-      const allowed =
-        !!intake &&
-        (intake.createdById === uid ||
-          intake.ownerUserId === uid ||
-          intake.coUserIds.includes(uid));
-      if (!allowed) return NextResponse.json({ error: "Không có quyền truy cập" }, { status: 403 });
-    }
+  // Quyền xem tài liệu — logic chung ở server/documents/access.ts (trước đây bị
+  // nhân đôi giữa route preview và download; nay gộp 1 chỗ và có test bảo mật).
+  const denial = documentAccessDenial({
+    role: session.user.role,
+    userId: session.user.id,
+    matterId: doc.matterId,
+    intakeId: doc.intakeId,
+    isMatterMember: doc.matterId
+      ? Boolean(
+          await prisma.matterMember.findUnique({
+            where: { matterId_userId: { matterId: doc.matterId, userId: session.user.id } }
+          })
+        )
+      : false,
+    intake: doc.intakeId
+      ? await prisma.intake.findUnique({
+          where: { id: doc.intakeId },
+          select: { createdById: true, ownerUserId: true, coUserIds: true }
+        })
+      : null
+  });
+  if (denial) {
+    return NextResponse.json({ error: "Không có quyền truy cập" }, { status: 403 });
   }
-
   const kind = officePreviewKind(doc.mimeType, doc.name);
   if (!kind) {
     return NextResponse.json(

@@ -48,6 +48,8 @@ vi.mock("@/lib/prisma", () => ({
     note: { findMany: vi.fn() },
     quote: { findMany: vi.fn() },
     contract: { findMany: vi.fn() },
+    clientTicket: { findMany: vi.fn() },
+    clientSatisfaction: { findMany: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -294,6 +296,8 @@ describe("clients/actions", () => {
         { id: "q1", code: "QT-1", title: "BG", status: "SENT", total: "250000", currency: "VND", issuedAt: new Date("2026-02-01"), createdAt: new Date("2026-01-15") }
       ]);
       mockPrisma.contract.findMany.mockResolvedValue([]);
+      mockPrisma.clientTicket.findMany.mockResolvedValue([]);
+      mockPrisma.clientSatisfaction.findMany.mockResolvedValue([]);
       mockPrisma.note.findMany.mockResolvedValue([
         { id: "n1", matterId: "m1", channel: "PHONE", withWhom: "Anh B", content: "Trao đổi phí", occurredAt: new Date("2026-02-10"), author: { name: "Chi" } }
       ]);
@@ -325,6 +329,8 @@ describe("clients/actions", () => {
       mockPrisma.intake.findMany.mockResolvedValue([]);
       mockPrisma.quote.findMany.mockResolvedValue([]);
       mockPrisma.contract.findMany.mockResolvedValue([]);
+      mockPrisma.clientTicket.findMany.mockResolvedValue([]);
+      mockPrisma.clientSatisfaction.findMany.mockResolvedValue([]);
 
       const result = await getClientTimeline("c1");
 
@@ -340,6 +346,8 @@ describe("clients/actions", () => {
 
       await expect(getClientTimeline("c1")).rejects.toThrow("Khách hàng không tồn tại");
       expect(mockPrisma.matter.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.clientTicket.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.clientSatisfaction.findMany).not.toHaveBeenCalled();
     });
   });
 

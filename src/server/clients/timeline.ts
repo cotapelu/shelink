@@ -20,14 +20,22 @@
 
 /**
  * Dòng thời gian tương tác khách hàng (Customer 360, TD-A5) — thuần, không DB/React.
- * Gộp nhiều nguồn "chạm" (tiếp nhận / dự án / giao tiếp / thu tiền / báo giá / hợp đồng)
+ * Gộp nhiều nguồn "chạm" (tiếp nhận / dự án / giao tiếp / thu tiền / báo giá / hợp đồng / ticket / CSAT)
  * thành một chuỗi sự kiện đã sắp xếp theo thời gian mới nhất. Nghiệp vụ nằm ở đây,
  * UI chỉ render — không được tính toán/tập trung trong component (AGENTS §3/§5.3).
  */
 
-import type { IntakeStatus, NoteChannel } from "@prisma/client";
+import type { IntakeStatus, NoteChannel, TicketStatus, TicketPriority, TicketChannel } from "@prisma/client";
 
-export type ClientTimelineSource = "INTAKE" | "MATTER" | "NOTE" | "PAYMENT" | "QUOTE" | "CONTRACT";
+export type ClientTimelineSource = 
+  | "INTAKE" 
+  | "MATTER" 
+  | "NOTE" 
+  | "PAYMENT" 
+  | "QUOTE" 
+  | "CONTRACT" 
+  | "TICKET"
+  | "CSAT";
 
 export type ClientTimelineEvent = {
   id: string;
@@ -40,7 +48,6 @@ export type ClientTimelineEvent = {
   href?: string;
 };
 
-/** Giới hạn số dòng hiển thị (danh sách dài vẫn nhẹ). */
 export const CLIENT_TIMELINE_LIMIT = 60;
 
 type IntakeRow = {
@@ -101,6 +108,30 @@ type ContractRow = {
   currency: string;
 };
 
+type TicketRow = {
+  id: string;
+  code: string;
+  title: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  channel: TicketChannel;
+  createdAt: Date;
+  updatedAt: Date;
+  resolvedAt: Date | null;
+  closedAt: Date | null;
+  clientId: string;
+};
+
+type CSATRow = {
+  id: string;
+  type: string;
+  score: number;
+  comment: string | null;
+  respondedAt: Date;
+  matterId: string | null;
+  ticketId: string | null;
+};
+
 export type ClientTimelineInput = {
   intakes: IntakeRow[];
   matters: MatterRow[];
@@ -108,6 +139,8 @@ export type ClientTimelineInput = {
   payments: PaymentRow[];
   quotes: QuoteRow[];
   contracts: ContractRow[];
+  tickets: TicketRow[];
+  csat: CSATRow[];
 };
 
 const INTAKE_LABELS: Record<IntakeStatus, string> = {
@@ -127,11 +160,36 @@ const NOTE_LABELS: Record<NoteChannel, string> = {
   OTHER: "Giao tiếp"
 };
 
+const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  OPEN: "Mới tạo",
+  IN_PROGRESS: "Đang xử lý",
+  WAITING_CUSTOMER: "Chờ khách phản hồi",
+  RESOLVED: "Đã giải quyết",
+  CLOSED: "Đã đóng",
+  CANCELLED: "Đã hủy"
+};
+
+const TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = {
+  LOW: "Thấp",
+  MEDIUM: "Trung bình",
+  HIGH: "Cao",
+  URGENT: "Khẩn cấp"
+};
+
+const TICKET_CHANNEL_LABELS: Record<TicketChannel, string> = {
+  EMAIL: "Email",
+  PHONE: "Điện thoại",
+  PORTAL: "Cổng khách",
+  CHAT: "Chat",
+  WALK_IN: "Trực tiếp",
+  OTHER: "Khác"
+};
+
 const SNIPPET_MAX = 140;
 
 function snippet(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > SNIPPET_MAX ? `${flat.slice(0, SNIPPET_MAX)}…` : flat;
+  return flat.length > SNIPPET_MAX ? flat.slice(0, SNIPPET_MAX) + "…" : flat;
 }
 
 function matterCodeMap(matters: MatterRow[]): Map<string, string> {
@@ -220,7 +278,31 @@ function contractEvents(rows: ContractRow[]): ClientTimelineEvent[] {
   }));
 }
 
-/** Gộp mọi nguồn, sắp xếp mới nhất trước, giới hạn số dòng. */
+function ticketEvents(rows: TicketRow[]): ClientTimelineEvent[] {
+  return rows.map((t) => ({
+    id: `ticket:${t.id}`,
+    source: "TICKET",
+    occurredAt: t.updatedAt,
+    title: `Ticket ${t.code}: ${TICKET_STATUS_LABELS[t.status] ?? t.status}`,
+    detail: `${TICKET_PRIORITY_LABELS[t.priority] ?? t.priority} · ${TICKET_CHANNEL_LABELS[t.channel] ?? t.channel} · ${t.title}`,
+    href: `/tickets/${t.id}`
+  }));
+}
+
+function csatEvents(rows: CSATRow[]): ClientTimelineEvent[] {
+  return rows.map((c) => {
+    const label = c.type === "NPS" ? `NPS: ${c.score}/10` : `CSAT: ${c.score}/5`;
+    return {
+      id: `csat:${c.id}`,
+      source: "CSAT",
+      occurredAt: c.respondedAt,
+      title: label,
+      detail: c.comment ?? `Đánh giá ${c.type}`,
+      href: c.matterId ? `/matters/${c.matterId}` : (c.ticketId ? `/tickets/${c.ticketId}` : undefined)
+    };
+  });
+}
+
 export function buildClientTimeline(input: ClientTimelineInput): ClientTimelineEvent[] {
   const codeById = matterCodeMap(input.matters);
   return [
@@ -229,7 +311,9 @@ export function buildClientTimeline(input: ClientTimelineInput): ClientTimelineE
     ...noteEvents(input.notes, codeById),
     ...paymentEvents(input.payments, codeById),
     ...quoteEvents(input.quotes),
-    ...contractEvents(input.contracts)
+    ...contractEvents(input.contracts),
+    ...ticketEvents(input.tickets),
+    ...csatEvents(input.csat)
   ]
     .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
     .slice(0, CLIENT_TIMELINE_LIMIT);

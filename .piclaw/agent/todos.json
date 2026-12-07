@@ -3,27 +3,152 @@
   "phases": [
     {
       "id": "phase-1",
-      "name": "AUTO-82/83 — kết thúc",
+      "name": "Phase 2 - P1 Operational Completeness",
       "tasks": [
         {
           "id": "task-1",
-          "content": "Hoàn tất: refactor mapper/client form + fix build P0 + gates xanh",
-          "status": "completed"
-        },
-        {
-          "id": "task-2",
-          "content": "Cập nhật docs: AGENT_TODO, AGENT_METRICS, EVOLUTION, AGENT_PROFILE",
+          "content": "TD-A5: Customer 360 - timeline interactions, ticket/CSAT",
           "status": "in_progress"
         },
         {
+          "id": "task-2",
+          "content": "TD-A8: Email two-way sync (IMAP) + auto-attach to client/matter",
+          "status": "pending"
+        },
+        {
           "id": "task-3",
-          "content": "Báo cáo + xin chủ sở hữn: quyết định commit & cấp mật khẩu dev",
+          "content": "TD-B2: Project budget - budget hours/costs, variance alerts",
+          "status": "pending"
+        },
+        {
+          "id": "task-4",
+          "content": "TD-B3: Gantt + task dependencies, critical path",
+          "status": "pending"
+        },
+        {
+          "id": "task-5",
+          "content": "TD-B4: Project templates - generate matter from template (stages, tasks, docs, checklist)",
+          "status": "pending"
+        },
+        {
+          "id": "task-6",
+          "content": "TD-B6: Multi-level approval engine (configurable steps, conditions)",
+          "status": "pending"
+        },
+        {
+          "id": "task-7",
+          "content": "TD-C3: Chart of accounts + double-entry bookkeeping (journal, ledger, trial balance)",
+          "status": "pending"
+        },
+        {
+          "id": "task-8",
+          "content": "TD-C4: Financial statements (VN standards - Balance Sheet, P&L, Cash Flow)",
+          "status": "pending"
+        },
+        {
+          "id": "task-9",
+          "content": "TD-C6: E-invoicing integration (Viettel/VNPT) - sign, lookup, cancel",
+          "status": "pending"
+        },
+        {
+          "id": "task-10",
+          "content": "TD-D1: Employee profiles - labor contracts, certifications, allowances",
+          "status": "pending"
+        },
+        {
+          "id": "task-11",
+          "content": "TD-D2: Leave management - request, approve, balance calculation",
+          "status": "pending"
+        },
+        {
+          "id": "task-12",
+          "content": "TD-D5: Procurement - request → approve → order → receive → pay",
+          "status": "pending"
+        },
+        {
+          "id": "task-13",
+          "content": "TD-D6: Assets & subscriptions - depreciation, SaaS/domain/hosting tracking, renewal alerts",
+          "status": "pending"
+        },
+        {
+          "id": "task-14",
+          "content": "TD-E1: Client portal - view progress, docs, requests, messages",
+          "status": "pending"
+        },
+        {
+          "id": "task-15",
+          "content": "TD-E3: Document upload from portal (expiring links, no account needed)",
+          "status": "pending"
+        },
+        {
+          "id": "task-16",
+          "content": "TD-F2: Zalo OA - notifications/reminders to clients",
+          "status": "pending"
+        },
+        {
+          "id": "task-17",
+          "content": "TD-G2: Branding - logo, colors, app name, domain, favicon per deployment",
+          "status": "pending"
+        },
+        {
+          "id": "task-18",
+          "content": "TD-G3: 2FA/TOTP + password policy + session management",
+          "status": "pending"
+        },
+        {
+          "id": "task-19",
+          "content": "TD-G6: Data backup/export - JSON/SQL, module-level, retention & anonymization",
+          "status": "pending"
+        },
+        {
+          "id": "task-20",
+          "content": "TD-G7: Data import wizard - CSV/XLSX for Client/Contact/Project/Task/Finance",
+          "status": "pending"
+        },
+        {
+          "id": "task-21",
+          "content": "TD-G9: PWA - offline, install, push, mobile responsive audit",
+          "status": "pending"
+        },
+        {
+          "id": "task-22",
+          "content": "TD-G10: Observability - structured JSON logs, correlation IDs, Prometheus metrics, health endpoints",
+          "status": "pending"
+        },
+        {
+          "id": "task-23",
+          "content": "TD-G12: Performance - DB index audit, pagination, read cache, N+1 elimination",
+          "status": "pending"
+        },
+        {
+          "id": "task-24",
+          "content": "TD-G13: E2E tests (Playwright) - golden path lead→quote→project→invoice→payment",
+          "status": "pending"
+        },
+        {
+          "id": "task-25",
+          "content": "TD-G14: CI integration - required checks (lint/typecheck/test/coverage≥80%/build/security)",
+          "status": "pending"
+        },
+        {
+          "id": "task-26",
+          "content": "TD-G15: Backup/restore DB - scheduled + restore drill",
+          "status": "pending"
+        },
+        {
+          "id": "task-27",
+          "content": "TD-H1: Vertical plugin separation - seals, preservation, express, causes, genealogy as optional modules",
+          "status": "pending"
+        },
+        {
+          "id": "task-28",
+          "content": "TD-H2: Onboarding wizard - profile, users, sample data, industry flow suggestions",
           "status": "pending"
         }
       ]
     }
   ],
-  "nextTaskId": 4,
+  "nextTaskId": 29,
   "nextPhaseId": 2,
-  "updatedAt": "2026-12-03T11:37:45.108Z"
+  "updatedAt": "2026-12-06T01:57:06.062Z"
 }

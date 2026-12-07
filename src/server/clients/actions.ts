@@ -282,6 +282,44 @@ async function listClientMattersForTimeline(clientId: string) {
   });
 }
 
+async function listClientTicketsForTimeline(clientId: string) {
+  return prisma.clientTicket.findMany({
+    where: { clientId, deletedAt: null },
+    orderBy: { updatedAt: "desc" },
+    take: 40,
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      status: true,
+      priority: true,
+      channel: true,
+      createdAt: true,
+      updatedAt: true,
+      resolvedAt: true,
+      closedAt: true,
+      clientId: true
+    }
+  });
+}
+
+async function listClientCSATForTimeline(clientId: string) {
+  return prisma.clientSatisfaction.findMany({
+    where: { clientId },
+    orderBy: { respondedAt: "desc" },
+    take: 40,
+    select: {
+      id: true,
+      type: true,
+      score: true,
+      comment: true,
+      respondedAt: true,
+      matterId: true,
+      ticketId: true
+    }
+  });
+}
+
 async function listClientIntakesForTimeline(clientId: string) {
   return prisma.intake.findMany({
     where: { clientId },
@@ -328,17 +366,19 @@ function toTimelineContract(c: ClientContractRow): ClientTimelineInput["contract
 
 /** Gom dữ liệu timeline khách trong 2 chặng (matters trước, notes/payments theo matterIds). */
 async function fetchTimelineSources(clientId: string) {
-  const [matters, intakes, quoteRows, contractRows] = await Promise.all([
+  const [matters, intakes, quoteRows, contractRows, tickets, csat] = await Promise.all([
     listClientMattersForTimeline(clientId),
     listClientIntakesForTimeline(clientId),
     listClientQuotes(clientId),
-    listClientContracts(clientId)
+    listClientContracts(clientId),
+    listClientTicketsForTimeline(clientId),
+    listClientCSATForTimeline(clientId)
   ]);
   const [notes, payments] = await Promise.all([
     listClientNotesForTimeline(matters.map((m) => m.id)),
     listClientPaymentsForTimeline(matters.map((m) => m.id))
   ]);
-  return { matters, intakes, quoteRows, contractRows, notes, payments };
+  return { matters, intakes, quoteRows, contractRows, tickets, csat, notes, payments };
 }
 
 /**
@@ -355,7 +395,9 @@ export async function getClientTimeline(clientId: string) {
     notes: s.notes,
     payments: s.payments,
     quotes: s.quoteRows.map(toTimelineQuote),
-    contracts: s.contractRows.map(toTimelineContract)
+    contracts: s.contractRows.map(toTimelineContract),
+    tickets: s.tickets,
+    csat: s.csat
   });
   return { events };
 }

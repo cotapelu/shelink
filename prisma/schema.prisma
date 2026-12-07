@@ -496,6 +496,9 @@ model User {
   expensesApproved         ExpenseClaim[]                @relation("ExpenseApprover")
   leaveRequests            LeaveRequest[]                @relation("LeaveRequester")
   leaveApprovals           LeaveRequest[]                @relation("LeaveApprover")
+  ticketAssignee           ClientTicket[]               @relation("TicketAssignee")
+  ticketCreator            ClientTicket[]               @relation("TicketCreator")
+  ticketComments           TicketComment[]              @relation("CommentAuthor")
   createdAt                DateTime                      @default(now())
   updatedAt                DateTime                      @updatedAt
 }
@@ -531,6 +534,8 @@ model Client {
   updatedAt         DateTime                @updatedAt
   quotes            Quote[]
   contracts         Contract[]
+  tickets           ClientTicket[]
+  satisfactions     ClientSatisfaction[] @relation("ClientSatisfactions")
 
   @@index([name])
   @@index([idNumber])
@@ -550,6 +555,7 @@ model Contact {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   quotes    Quote[]
+  tickets   ClientTicket[]
 
   @@index([clientId])
 }
@@ -743,6 +749,8 @@ model Matter {
   contracts      Contract[]
   timesheets     TimesheetEntry[]
   expenseClaims  ExpenseClaim[]
+  tickets        ClientTicket[]
+  satisfactions  ClientSatisfaction[] @relation("MatterSatisfactions")
 }
 
 // v0.28: Trường tùy chỉnh (giải pháp cột JSON). Định nghĩa trường lưu ở bảng, giá trị lưu ở customValues JSON của thực thể.
@@ -2785,3 +2793,108 @@ model LeaveRequest {
   @@index([status, startDate])
   @@index([approverId, status])
 }
+
+// ============================================================
+// Giai đoạn 1 (TD-A5): Ticket khách hàng & CSAT
+// ============================================================
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+  CANCELLED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketChannel {
+  EMAIL
+  PHONE
+  PORTAL
+  CHAT
+  WALK_IN
+  OTHER
+}
+
+model ClientTicket {
+  id          String       @id @default(cuid())
+  code        String       @unique // TKT-{YYYY}-{NNNN}
+  title       String
+  description String?
+  status      TicketStatus @default(OPEN)
+  priority    TicketPriority @default(MEDIUM)
+  channel     TicketChannel @default(EMAIL)
+
+  clientId    String
+  client      Client       @relation(fields: [clientId], references: [id])
+
+  contactId   String?
+  contact     Contact?     @relation(fields: [contactId], references: [id])
+
+  matterId    String?
+  matter      Matter?      @relation(fields: [matterId], references: [id])
+
+  assigneeId  String?
+  assignee    User?        @relation("TicketAssignee", fields: [assigneeId], references: [id])
+
+  createdById String
+  createdBy   User         @relation("TicketCreator", fields: [createdById], references: [id])
+
+  resolvedAt  DateTime?
+  closedAt    DateTime?
+
+  comments    TicketComment[] @relation("TicketComments")
+  satisfactions ClientSatisfaction[] @relation("TicketSatisfactions")
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+
+  @@index([clientId, status])
+  @@index([assigneeId, status])
+  @@index([status, createdAt])
+  @@index([code])
+}
+
+model TicketComment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    ClientTicket @relation("TicketComments", fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("CommentAuthor", fields: [authorId], references: [id])
+  content   String
+  isInternal Boolean  @default(false) // true = internal note, false = customer visible
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ticketId, createdAt])
+  @@index([authorId])
+}
+
+model ClientSatisfaction {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation("ClientSatisfactions", fields: [clientId], references: [id])
+  matterId  String?
+  matter    Matter?  @relation("MatterSatisfactions", fields: [matterId], references: [id])
+  ticketId  String?
+  ticket    ClientTicket? @relation("TicketSatisfactions", fields: [ticketId], references: [id])
+
+  type      String   // CSAT / NPS
+  score     Int      // 1-5 for CSAT, 0-10 for NPS
+  comment   String?
+  respondedAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([matterId, createdAt])
+  @@index([ticketId])
+}
+

@@ -19,7 +19,7 @@
  */
 
 import Link from "next/link";
-import { Inbox, Briefcase, MessageCircle, Wallet, FileText, FileSignature } from "lucide-react";
+import { Inbox, Briefcase, MessageCircle, Wallet, FileText, FileSignature, Ticket, Star } from "lucide-react";
 import type { ComponentType } from "react";
 import type { ClientTimelineEvent } from "@/server/clients/timeline";
 import { formatCurrency } from "@/lib/utils";
@@ -30,7 +30,9 @@ const SOURCE_META: Record<ClientTimelineEvent["source"], { icon: ComponentType<{
   NOTE: { icon: MessageCircle, tone: "bg-emerald-500/15 text-emerald-300" },
   PAYMENT: { icon: Wallet, tone: "bg-amber-500/15 text-amber-300" },
   QUOTE: { icon: FileText, tone: "bg-blue-500/15 text-blue-300" },
-  CONTRACT: { icon: FileSignature, tone: "bg-violet-500/15 text-violet-300" }
+  CONTRACT: { icon: FileSignature, tone: "bg-violet-500/15 text-violet-300" },
+  TICKET: { icon: Ticket, tone: "bg-orange-500/15 text-orange-300" },
+  CSAT: { icon: Star, tone: "bg-pink-500/15 text-pink-300" }
 };
 
 function fmtDate(value: Date | string): string {

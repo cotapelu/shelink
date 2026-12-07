@@ -13,6 +13,8 @@ function baseInput(overrides: Partial<ClientTimelineInput> = {}): ClientTimeline
     payments: [],
     quotes: [],
     contracts: [],
+    tickets: [],
+    csat: [],
     ...overrides
   };
 }
