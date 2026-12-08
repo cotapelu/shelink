@@ -108,6 +108,21 @@ async function resolveCauseId(
   return leaf ?? null;
 }
 
+async function callLlm(category: MatterCategory, situation: string): Promise<string> {
+  const res = await aiChat({
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      {
+        role: "user",
+        content: `Loại vụ án: ${categoryHint(category)}\n\nTình hình:\n${situation.slice(0, 4000)}`
+      }
+    ],
+    maxTokens: 800,
+    temperature: 0.1
+  });
+  return res.content;
+}
+
 export async function recommendCause(input: {
   category: MatterCategory;
   situation: string;
@@ -121,43 +136,56 @@ export async function recommendCause(input: {
 
   let content = "";
   try {
-    const res = await aiChat({
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        {
-          role: "user",
-          content: `Loại vụ án: ${categoryHint(input.category)}\n\nTình hình:\n${situation.slice(0, 4000)}`
-        }
-      ],
-      maxTokens: 800,
-      temperature: 0.1
-    });
-    content = res.content;
+    content = await callLlm(input.category, situation);
   } catch (err) {
     if (err instanceof AiNotConfiguredError) throw err;
     throw new Error(err instanceof Error ? err.message : "Yêu cầu AI thất bại");
   }
 
-  const parsed = extractJson<LlmCandidate[]>(content);
-  if (!Array.isArray(parsed)) {
-    throw new Error("Không phân tích được nội dung AI trả về thành danh sách ứng viên");
-  }
-
-  const results: CauseRecommendation[] = [];
-  for (const item of parsed.slice(0, 5)) {
-    const name = typeof item.name === "string" ? item.name : "";
-    const reason = typeof item.reason === "string" ? item.reason : "";
-    const confidence = normalizeConfidence(item.confidence);
-    const cause = await resolveCauseId(input.category, name);
-    if (!cause) continue;
-    if (results.some((r) => r.cause.id === cause.id)) continue;
-    results.push({ cause, reason, confidence });
-    if (results.length >= 3) break;
-  }
+  const parsed = parseCandidates(content);
+  const results = await resolveCandidates(input.category, parsed);
 
   if (results.length === 0) {
     throw new Error("Nguyên nhân AI gợi ý không có trong danh mục案由, hãy chọn thủ công");
   }
 
   return results;
+}
+
+function parseCandidates(content: string): LlmCandidate[] {
+  const parsed = extractJson<LlmCandidate[]>(content);
+  if (!Array.isArray(parsed)) {
+    throw new Error("Không phân tích được nội dung AI trả về thành danh sách ứng viên");
+  }
+  return parsed;
+}
+
+/** Resolve tối đa 5 ứng viên AI thành tối đa 3 nguyên nhân có thật (khử trùng). */
+async function resolveCandidates(
+  category: MatterCategory,
+  parsed: LlmCandidate[]
+): Promise<CauseRecommendation[]> {
+  const results: CauseRecommendation[] = [];
+  const seen = new Set<string>();
+  for (const item of parsed.slice(0, 5)) {
+    const cause = await resolveOne(category, item, seen);
+    if (!cause) continue;
+    results.push(cause);
+    if (results.length >= 3) break;
+  }
+  return results;
+}
+
+async function resolveOne(
+  category: MatterCategory,
+  item: LlmCandidate,
+  seen: Set<string>
+): Promise<CauseRecommendation | null> {
+  const name = typeof item.name === "string" ? item.name : "";
+  const reason = typeof item.reason === "string" ? item.reason : "";
+  const confidence = normalizeConfidence(item.confidence);
+  const cause = await resolveCauseId(category, name);
+  if (!cause || seen.has(cause.id)) return null;
+  seen.add(cause.id);
+  return { cause, reason, confidence };
 }

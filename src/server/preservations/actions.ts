@@ -152,43 +152,60 @@ export async function listExpiringPreservations(daysAhead = 60) {
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+/** Validate ngày + quyền liên kết vụ án trước khi tạo bảo toàn. */
+async function assertPreservationClaimable(
+  data: { expiryDate: Date; startDate: Date; matterId?: string | null },
+  userId: string
+) {
+  if (data.expiryDate <= data.startDate) {
+    throw new Error("Ngày đến hạn phải sau ngày có hiệu lực");
+  }
+  if (!data.matterId) return;
+  const m = await prisma.matter.findUnique({
+    where: { id: data.matterId },
+    select: { id: true }
+  });
+  if (!m) throw new Error("Vụ án liên kết không tồn tại");
+  await assertCanAssociateMatter(userId, data.matterId);
+  await assertMatterWritable(data.matterId);
+}
+
+const trimOrNull = (v?: string | null) => {
+  const t = v?.trim();
+  return t ? t : null;
+};
+const decimalOrNull = (v?: number | null) => (v != null ? new Prisma.Decimal(v) : null);
+
+function buildPreservationCreateData(data: z.infer<typeof preservationCreateSchema>) {
+  return {
+    matterId: data.matterId ?? null,
+    type: data.type,
+    propertyType: data.propertyType,
+    amount: decimalOrNull(data.amount),
+    respondent: data.respondent.trim(),
+    guaranteeType: data.guaranteeType ?? null,
+    appliedAt: data.appliedAt ?? null,
+    startDate: data.startDate,
+    duration: data.duration,
+    expiryDate: data.expiryDate,
+    court: trimOrNull(data.court),
+    rulingNumber: trimOrNull(data.rulingNumber),
+    propertyDetail: trimOrNull(data.propertyDetail),
+    note: trimOrNull(data.note),
+    ownerId: data.ownerId ?? null,
+    remindDays: data.remindDays,
+    status: "ACTIVE" as const
+  };
+}
+
 export async function createPreservation(input: z.infer<typeof preservationCreateSchema>) {
   const session = await requireSession();
   const data = preservationCreateSchema.parse(input);
 
-  if (data.expiryDate <= data.startDate) {
-    throw new Error("Ngày đến hạn phải sau ngày có hiệu lực");
-  }
-  if (data.matterId) {
-    const m = await prisma.matter.findUnique({
-      where: { id: data.matterId },
-      select: { id: true }
-    });
-    if (!m) throw new Error("Vụ án liên kết không tồn tại");
-    await assertCanAssociateMatter(session.user.id, data.matterId);
-    await assertMatterWritable(data.matterId);
-  }
+  await assertPreservationClaimable(data, session.user.id);
 
   const created = await prisma.preservation.create({
-    data: {
-      matterId: data.matterId ?? null,
-      type: data.type,
-      propertyType: data.propertyType,
-      amount: data.amount != null ? new Prisma.Decimal(data.amount) : null,
-      respondent: data.respondent.trim(),
-      guaranteeType: data.guaranteeType ?? null,
-      appliedAt: data.appliedAt ?? null,
-      startDate: data.startDate,
-      duration: data.duration,
-      expiryDate: data.expiryDate,
-      court: data.court?.trim() || null,
-      rulingNumber: data.rulingNumber?.trim() || null,
-      propertyDetail: data.propertyDetail?.trim() || null,
-      note: data.note?.trim() || null,
-      ownerId: data.ownerId ?? null,
-      remindDays: data.remindDays,
-      status: "ACTIVE"
-    },
+    data: buildPreservationCreateData(data),
     select: { id: true, matterId: true }
   });
 

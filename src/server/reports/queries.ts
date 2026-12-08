@@ -132,98 +132,74 @@ export type ReportData = {
   byClientReceivable: ClientReceivable[];
 };
 
-export async function getReportData(period: ReportPeriod): Promise<ReportData> {
-  // KPI 1: mới tiếp nhận trong kỳ (createdAt rơi vào kỳ)
-  const newIntake = await prisma.matter.count({
-    where: {
-      createdAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    }
-  });
-
-  // KPI 2: đang làm (status = IN_PROGRESS, không phân biệt tạo khi nào)
-  const inProgress = await prisma.matter.count({
-    where: { status: "IN_PROGRESS", deletedAt: null }
-  });
-
-  // KPI 3: đã kết thúc trong kỳ (closedAt rơi vào kỳ)
-  const closed = await prisma.matter.count({
-    where: {
-      closedAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    }
-  });
-
-  // KPI 4: đã lưu trữ trong kỳ (archivedAt rơi vào kỳ)
-  const archived = await prisma.matter.count({
-    where: {
-      archivedAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    }
-  });
-
+async function getKpis(period: ReportPeriod) {
+  // Mới tiếp nhận trong kỳ + đang làm + đã kết thúc/lưu trữ trong kỳ
+  const [newIntake, inProgress, closed, archived] = await Promise.all([
+    prisma.matter.count({ where: { createdAt: { gte: period.start, lt: period.end }, deletedAt: null } }),
+    prisma.matter.count({ where: { status: "IN_PROGRESS", deletedAt: null } }),
+    prisma.matter.count({ where: { closedAt: { gte: period.start, lt: period.end }, deletedAt: null } }),
+    prisma.matter.count({ where: { archivedAt: { gte: period.start, lt: period.end }, deletedAt: null } })
+  ]);
   const archiveRate = closed > 0 ? archived / closed : 0;
+  return { newIntake, inProgress, closed, archived, archiveRate };
+}
 
-  // Phân bố theo loại (phân loại các vụ mới tiếp nhận trong kỳ)
+async function getCategoryBreakdown(period: ReportPeriod): Promise<CategoryBreakdown[]> {
   const cats = await prisma.matter.groupBy({
     by: ["category"],
-    where: {
-      createdAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    },
+    where: { createdAt: { gte: period.start, lt: period.end }, deletedAt: null },
     _count: { _all: true }
   });
-  const byCategory: CategoryBreakdown[] = cats.map((c) => ({
-    category: c.category,
-    count: c._count._all
-  }));
+  return cats.map((c) => ({ category: c.category, count: c._count._all }));
+}
 
-  // Sản lượng luật sư (gộp theo owner: mới tiếp nhận trong kỳ + đã kết thúc trong kỳ + thu trong kỳ)
-  const lawyerOwnedRaw = await prisma.matter.groupBy({
-    by: ["ownerId"],
-    where: {
-      createdAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    },
-    _count: { _all: true }
-  });
-  const lawyerClosedRaw = await prisma.matter.groupBy({
-    by: ["ownerId"],
-    where: {
-      closedAt: { gte: period.start, lt: period.end },
-      deletedAt: null
-    },
-    _count: { _all: true }
-  });
+type LawyerGroupRow = { ownerId: string | null; _count: { _all: number } };
 
-  // Thu của luật sư trong kỳ: FeeEntry.type=RECEIVED + occurredAt trong kỳ + matter.ownerId
-  const feeReceivedRaw = await prisma.feeEntry.findMany({
-    where: {
-      type: "RECEIVED",
-      occurredAt: { gte: period.start, lt: period.end }
-    },
-    select: { amount: true, matter: { select: { ownerId: true } } }
-  });
+function accumulateReceived(
+  fees: { amount: unknown; matter: { ownerId: string | null } | null }[]
+): Map<string, number> {
   const receivedByOwner = new Map<string, number>();
-  for (const f of feeReceivedRaw) {
+  for (const f of fees) {
     const oid = f.matter?.ownerId;
     if (!oid) continue;
     receivedByOwner.set(oid, (receivedByOwner.get(oid) ?? 0) + Number(f.amount));
   }
+  return receivedByOwner;
+}
+
+async function getLawyerOutput(period: ReportPeriod): Promise<LawyerOutput[]> {
+  const [lawyerOwnedRaw, lawyerClosedRaw, feeReceivedRaw] = await Promise.all([
+    prisma.matter.groupBy({
+      by: ["ownerId"],
+      where: { createdAt: { gte: period.start, lt: period.end }, deletedAt: null },
+      _count: { _all: true }
+    }),
+    prisma.matter.groupBy({
+      by: ["ownerId"],
+      where: { closedAt: { gte: period.start, lt: period.end }, deletedAt: null },
+      _count: { _all: true }
+    }),
+    prisma.feeEntry.findMany({
+      where: { type: "RECEIVED", occurredAt: { gte: period.start, lt: period.end } },
+      select: { amount: true, matter: { select: { ownerId: true } } }
+    })
+  ]);
+  const receivedByOwner = accumulateReceived(feeReceivedRaw);
 
   const userIds = new Set<string>();
-  for (const r of lawyerOwnedRaw) userIds.add(r.ownerId);
-  for (const r of lawyerClosedRaw) userIds.add(r.ownerId);
+  for (const r of lawyerOwnedRaw) if (r.ownerId) userIds.add(r.ownerId);
+  for (const r of lawyerClosedRaw) if (r.ownerId) userIds.add(r.ownerId);
   for (const id of receivedByOwner.keys()) userIds.add(id);
+
   const users = await prisma.user.findMany({
     where: { id: { in: Array.from(userIds) } },
     select: { id: true, name: true }
   });
   const userNameById = new Map(users.map((u) => [u.id, u.name]));
-  const ownedByOwner = new Map(lawyerOwnedRaw.map((r) => [r.ownerId, r._count._all]));
-  const closedByOwner = new Map(lawyerClosedRaw.map((r) => [r.ownerId, r._count._all]));
+  const ownedByOwner = new Map(lawyerOwnedRaw.filter((r) => r.ownerId).map((r) => [r.ownerId as string, r._count._all]));
+  const closedByOwner = new Map(lawyerClosedRaw.filter((r) => r.ownerId).map((r) => [r.ownerId as string, r._count._all]));
 
-  const byLawyer: LawyerOutput[] = Array.from(userIds)
+  return Array.from(userIds)
     .map((uid) => ({
       userId: uid,
       name: userNameById.get(uid) ?? uid,
@@ -232,8 +208,27 @@ export async function getReportData(period: ReportPeriod): Promise<ReportData> {
       receivedAmount: receivedByOwner.get(uid) ?? 0
     }))
     .sort((a, b) => b.receivedAmount - a.receivedAmount || b.ownedCount - a.ownedCount);
+}
 
-  // Công nợ khách: gộp FeeEntry RECEIVABLE / RECEIVED theo matter.primaryClient
+function accumulateClientReceivables(
+  fees: { type: string; amount: unknown; matter: { primaryClient: { id: string; name: string } | null } | null }[]
+): ClientReceivable[] {
+  const byClient = new Map<string, ClientReceivable>();
+  for (const f of fees) {
+    const c = f.matter?.primaryClient;
+    if (!c) continue;
+    if (!byClient.has(c.id)) {
+      byClient.set(c.id, { clientId: c.id, name: c.name, receivable: 0, received: 0, balance: 0 });
+    }
+    const row = byClient.get(c.id)!;
+    if (f.type === "RECEIVABLE") row.receivable += Number(f.amount);
+    if (f.type === "RECEIVED") row.received += Number(f.amount);
+  }
+  for (const row of byClient.values()) row.balance = row.receivable - row.received;
+  return Array.from(byClient.values()).sort((a, b) => b.balance - a.balance);
+}
+
+async function getClientReceivables(period: ReportPeriod): Promise<ClientReceivable[]> {
   const fees = await prisma.feeEntry.findMany({
     where: {
       type: { in: ["RECEIVABLE", "RECEIVED"] },
@@ -245,33 +240,16 @@ export async function getReportData(period: ReportPeriod): Promise<ReportData> {
       matter: { select: { primaryClient: { select: { id: true, name: true } } } }
     }
   });
-  const byClient = new Map<string, ClientReceivable>();
-  for (const f of fees) {
-    const c = f.matter?.primaryClient;
-    if (!c) continue;
-    if (!byClient.has(c.id)) {
-      byClient.set(c.id, {
-        clientId: c.id,
-        name: c.name,
-        receivable: 0,
-        received: 0,
-        balance: 0
-      });
-    }
-    const row = byClient.get(c.id)!;
-    if (f.type === "RECEIVABLE") row.receivable += Number(f.amount);
-    if (f.type === "RECEIVED") row.received += Number(f.amount);
-  }
-  for (const row of byClient.values()) row.balance = row.receivable - row.received;
-  const byClientReceivable = Array.from(byClient.values()).sort(
-    (a, b) => b.balance - a.balance
-  );
+  return accumulateClientReceivables(fees);
+}
 
-  return {
-    period,
-    kpis: { newIntake, inProgress, closed, archived, archiveRate },
-    byCategory,
-    byLawyer,
-    byClientReceivable
-  };
+export async function getReportData(period: ReportPeriod): Promise<ReportData> {
+  const [kpis, byCategory, byLawyer, byClientReceivable] = await Promise.all([
+    getKpis(period),
+    getCategoryBreakdown(period),
+    getLawyerOutput(period),
+    getClientReceivables(period)
+  ]);
+
+  return { period, kpis, byCategory, byLawyer, byClientReceivable };
 }

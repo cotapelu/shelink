@@ -111,21 +111,25 @@ export const standingsByCategory: Record<MatterCategory, LitigationStanding[]> =
 };
 
 /** Gợi ý 'Cơ quan xử lý' theo loại thủ tục. */
+const HANDLING_AGENCY: Partial<Record<ProcedureType, string>> = {
+  INVESTIGATION: "Công an / Thanh tra / An ninh",
+  PROSECUTION_REVIEW: "Viện kiểm sát (phòng xét xử)",
+  PROSECUTORIAL_SUPERVISION: "Viện kiểm sát",
+  CRIMINAL_ENFORCEMENT: "Nhà tù / Trại giam / Cơ quan cộng đồng",
+  COMMUTATION_PAROLE_REVIEW: "Tòa án (phòng thi hành)",
+  ADMIN_RECONSIDERATION: "Cơ quan phúc thẩm hành chính",
+  COMMERCIAL_ARBITRATION: "Hội đồng trọng tài thương mại",
+  LABOR_ARBITRATION: "Hội đồng trọng tài lao động",
+  ARBITRATION_SET_ASIDE: "Tòa án trung cấp",
+  ARBITRATION_ENFORCEMENT_REVIEW: "Tòa án trung cấp",
+  ENFORCEMENT: "Tòa án (phòng thi hành)",
+  ENFORCEMENT_OBJECTION: "Tòa án (phòng thi hành)",
+  ADMIN_NON_LITIGATION_ENFORCEMENT: "Tòa án"
+};
+
 export function suggestHandlingAgency(type: ProcedureType): string {
-  if (type === "INVESTIGATION") return "Công an / Thanh tra / An ninh";
-  if (type === "PROSECUTION_REVIEW") return "Viện kiểm sát (phòng xét xử)";
-  if (type === "PROSECUTORIAL_SUPERVISION") return "Viện kiểm sát";
-  if (type === "CRIMINAL_ENFORCEMENT") return "Nhà tù / Trại giam / Cơ quan cộng đồng";
-  if (type === "COMMUTATION_PAROLE_REVIEW") return "Tòa án (phòng thi hành)";
-  if (type === "ADMIN_RECONSIDERATION") return "Cơ quan phúc thẩm hành chính";
-  if (type === "COMMERCIAL_ARBITRATION") return "Hội đồng trọng tài thương mại";
-  if (type === "LABOR_ARBITRATION") return "Hội đồng trọng tài lao động";
-  if (type === "ARBITRATION_SET_ASIDE" || type === "ARBITRATION_ENFORCEMENT_REVIEW")
-    return "Tòa án trung cấp";
-  if (type === "ENFORCEMENT" || type === "ENFORCEMENT_OBJECTION") return "Tòa án (phòng thi hành)";
-  if (type === "ADMIN_NON_LITIGATION_ENFORCEMENT") return "Tòa án";
-  // Tố tụng: sơ thẩm/phúc thẩm/giám đốc thẩm...
-  return "Tòa án";
+  // Tố tụng: sơ thẩm/phúc thẩm/giám đốc thẩm... (mặc định "Tòa án")
+  return HANDLING_AGENCY[type] ?? "Tòa án";
 }
 
 export const matterCategoryCode: Record<MatterCategory, string> = {

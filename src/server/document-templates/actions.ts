@@ -112,6 +112,41 @@ export async function toggleTemplate(input: z.infer<typeof templateToggleSchema>
  *   4. Render → mã hoá lưu vào Document (gắn matter / folder / template / snapshot ngữ cảnh)
  *   5. Trả về documentId mới, UI dùng để tải xuống
  */
+/** Tải mẫu đang bật + blob nguồn; throw nếu không hợp lệ. */
+async function loadEnabledTemplate(templateId: string) {
+  const tmpl = await prisma.documentTemplate.findUnique({
+    where: { id: templateId },
+    include: { docxBlob: true }
+  });
+  if (!tmpl || !tmpl.enabled) throw new Error("Mẫu không tồn tại hoặc đã tắt");
+  if (!tmpl.docxBlob) throw new Error("Thiếu tệp nguồn của mẫu");
+  return tmpl;
+}
+
+/** Folder đích (nếu chọn) phải thuộc đúng vụ án. */
+async function assertFolderBelongsToMatter(folderId: string | null | undefined, matterId: string) {
+  if (!folderId) return;
+  const folder = await prisma.documentFolder.findUnique({
+    where: { id: folderId },
+    select: { matterId: true }
+  });
+  if (!folder || folder.matterId !== matterId) {
+    throw new Error("Hồ sơ đích không khớp với vụ án");
+  }
+}
+
+/** Gợi ý folder theo nhóm mẫu khi caller không chỉ định. */
+async function suggestFolderId(matterId: string, templateCategory: string | null | undefined, matterCategory: import("@prisma/client").MatterCategory) {
+  if (!templateCategory) return undefined;
+  const suggestedName = suggestFolderByTemplateCategory(templateCategory, matterCategory);
+  if (!suggestedName) return undefined;
+  const f = await prisma.documentFolder.findFirst({
+    where: { matterId, name: suggestedName },
+    select: { id: true }
+  });
+  return f?.id;
+}
+
 export async function renderTemplate(input: z.infer<typeof templateRenderSchema>) {
   const session = await requireSession();
   const data = templateRenderSchema.parse(input);
@@ -119,24 +154,8 @@ export async function renderTemplate(input: z.infer<typeof templateRenderSchema>
   await assertMatterWritable(data.matterId);
   await assertCanLeadMatter(session.user.id, data.matterId, "Chỉ chủ trì/cộng tác của vụ án được sinh văn bản");
 
-  // Lấy mẫu + docxBlob
-  const tmpl = await prisma.documentTemplate.findUnique({
-    where: { id: data.templateId },
-    include: { docxBlob: true }
-  });
-  if (!tmpl || !tmpl.enabled) throw new Error("Mẫu không tồn tại hoặc đã tắt");
-  if (!tmpl.docxBlob) throw new Error("Thiếu tệp nguồn của mẫu");
-
-  // Kiểm tra folder cùng vụ án
-  if (data.folderId) {
-    const folder = await prisma.documentFolder.findUnique({
-      where: { id: data.folderId },
-      select: { matterId: true }
-    });
-    if (!folder || folder.matterId !== data.matterId) {
-      throw new Error("Hồ sơ đích không khớp với vụ án");
-    }
-  }
+  const tmpl = await loadEnabledTemplate(data.templateId);
+  await assertFolderBelongsToMatter(data.folderId, data.matterId);
 
   // Lấy vụ án + tệp nguồn mẫu
   const matter = await prisma.matter.findUnique({
@@ -167,17 +186,7 @@ export async function renderTemplate(input: z.infer<typeof templateRenderSchema>
   const path = await storage.writeFile(`m_${data.matterId}`, enc.ciphertext);
 
   // Nếu không chỉ định folder, gợi ý theo nhóm mẫu
-  let folderId = data.folderId;
-  if (!folderId) {
-    const suggestedName = suggestFolderByTemplateCategory(tmpl.category, matter.category);
-    if (suggestedName) {
-      const f = await prisma.documentFolder.findFirst({
-        where: { matterId: data.matterId, name: suggestedName },
-        select: { id: true }
-      });
-      if (f) folderId = f.id;
-    }
-  }
+  const folderId = data.folderId ?? (await suggestFolderId(data.matterId, tmpl.category, matter.category));
 
   const today = new Date().toISOString().slice(0, 10);
   const fileName = `${tmpl.name}_${matter.internalCode}_${today}.docx`;

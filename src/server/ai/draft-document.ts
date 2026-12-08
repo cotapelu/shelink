@@ -52,6 +52,23 @@ Yêu cầu:
 3. Ngôn ngữ trang trọng, logic rõ ràng, trình bày luận điểm và căn cứ theo từng điểm.
 4. Cuối văn bản ghi rõ đây là bản nháp do AI sinh ra, cần luật sư hiệu đính trước khi dùng.`;
 
+const OPTIONAL_LINES: Array<[keyof DraftInput, string]> = [
+  ["selfParty", "Bên phía ta: "],
+  ["opposingParty", "Bên phía đối phương: "],
+  ["background", "Bối cảnh vụ án:\n"],
+  ["claims", "Yêu cầu khởi kiện / luận điểm cốt lõi:\n"],
+  ["extra", "Bổ sung khác:\n"]
+];
+
+function buildPromptLines(docType: string, input: DraftInput): string[] {
+  const lines = [`Hãy soạn một "${docType}".`];
+  for (const [key, prefix] of OPTIONAL_LINES) {
+    const value = (input[key] as string | undefined)?.trim();
+    if (value) lines.push(prefix + value);
+  }
+  return lines;
+}
+
 export async function draftDocument(input: DraftInput): Promise<DraftResult> {
   await requireSession();
 
@@ -59,13 +76,7 @@ export async function draftDocument(input: DraftInput): Promise<DraftResult> {
   if (!docType) {
     return { ok: false, reason: "error", message: "Hãy chọn hoặc điền loại văn bản trước" };
   }
-
-  const lines = [`Hãy soạn một "${docType}".`];
-  if (input.selfParty?.trim()) lines.push(`Bên phía ta: ${input.selfParty.trim()}`);
-  if (input.opposingParty?.trim()) lines.push(`Bên phía đối phương: ${input.opposingParty.trim()}`);
-  if (input.background?.trim()) lines.push(`Bối cảnh vụ án:\n${input.background.trim()}`);
-  if (input.claims?.trim()) lines.push(`Yêu cầu khởi kiện / luận điểm cốt lõi:\n${input.claims.trim()}`);
-  if (input.extra?.trim()) lines.push(`Bổ sung khác:\n${input.extra.trim()}`);
+  const lines = buildPromptLines(docType, input);
 
   try {
     const { content } = await aiChat({

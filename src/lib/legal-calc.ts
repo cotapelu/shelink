@@ -239,14 +239,8 @@ function chineseGroup4(s: string): string {
   return r;
 }
 
-export function numberToChinese(n: number): string {
-  if (n === 0 || !isFinite(n)) return "零元整";
-  const neg = n < 0;
-  const abs = Math.round(Math.abs(n) * 100) / 100;
-  const [intStr, decStrRaw = ""] = String(abs).split(".");
-  const decStr = decStrRaw.padEnd(2, "0").slice(0, 2);
-
-  // Phần nguyên: chia nhóm theo 4 chữ số
+/** Phần nguyên: chia nhóm 4 chữ số từ phải sang, ghép đơn vị 万/亿/万亿. */
+function chineseIntegerPart(intStr: string): string {
   const segs: string[] = [];
   let t = intStr;
   while (t.length > 0) {
@@ -255,29 +249,40 @@ export function numberToChinese(n: number): string {
   }
 
   let r = "";
-  let lastHadValue = false;
+  let hadValue = false;
   for (let i = 0; i < segs.length; i++) {
     const s = chineseGroup4(segs[i]);
     const ui = segs.length - 1 - i;
-    if (s) {
-      if (r && !lastHadValue) r += "零";
-      r += s + CN_UNIT_HI[ui];
-      lastHadValue = true;
-    } else {
-      if (r) lastHadValue = false;
+    if (!s) {
+      if (r) hadValue = false;
+      continue;
     }
+    if (r && !hadValue) r += "零";
+    r += s + CN_UNIT_HI[ui];
+    hadValue = true;
   }
-  if (!r) r = "零";
-  r += "元";
+  return r || "零";
+}
 
-  const j = +decStr[0];
-  const f = +decStr[1];
-  if (j === 0 && f === 0) {
-    r += "整";
-  } else {
-    if (j > 0) r += CN_DIGIT[j] + "角";
-    else if (f > 0) r += "零";
-    if (f > 0) r += CN_DIGIT[f] + "分";
-  }
-  return (neg ? "负" : "") + r;
+/** Phần thập phân: 角 (hào) + 分 (xu); không có → "整". */
+function chineseDecimalPart(decStr: string): string {
+  const jiao = +decStr[0];
+  const fen = +decStr[1];
+  if (jiao === 0 && fen === 0) return "整";
+  let r = "";
+  if (jiao > 0) r += CN_DIGIT[jiao] + "角";
+  else if (fen > 0) r += "零";
+  if (fen > 0) r += CN_DIGIT[fen] + "分";
+  return r;
+}
+
+export function numberToChinese(n: number): string {
+  if (n === 0 || !isFinite(n)) return "零元整";
+  const neg = n < 0;
+  const abs = Math.round(Math.abs(n) * 100) / 100;
+  const [intStr, decStrRaw = ""] = String(abs).split(".");
+  const decStr = decStrRaw.padEnd(2, "0").slice(0, 2);
+
+  const intPart = chineseIntegerPart(intStr);
+  return (neg ? "负" : "") + intPart + "元" + chineseDecimalPart(decStr);
 }

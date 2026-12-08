@@ -66,27 +66,33 @@ function parseDate(s: string | undefined): Date | undefined {
   return new Date(y, m - 1, d);
 }
 
-export async function listAuditLogs(filter: AuditFilter): Promise<AuditListResult> {
-  await requireAdmin();
-  const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
-
+function buildAuditWhere(filter: AuditFilter): Record<string, unknown> {
   const where: Record<string, unknown> = {};
   if (filter.userId) where.userId = filter.userId;
   if (filter.action) where.action = filter.action;
   if (filter.targetType) where.targetType = filter.targetType;
-
   const start = parseDate(filter.startStr);
   const end = parseDate(filter.endStr);
-  if (start || end) {
-    const range: Record<string, Date> = {};
-    if (start) range.gte = start;
-    if (end) {
-      const exclusiveEnd = new Date(end);
-      exclusiveEnd.setDate(exclusiveEnd.getDate() + 1);
-      range.lt = exclusiveEnd;
-    }
-    where.createdAt = range;
+  if (start || end) where.createdAt = buildDateRange(start, end);
+  return where;
+}
+
+function buildDateRange(start?: Date, end?: Date): Record<string, Date> {
+  const range: Record<string, Date> = {};
+  if (start) range.gte = start;
+  if (end) {
+    const exclusiveEnd = new Date(end);
+    exclusiveEnd.setDate(exclusiveEnd.getDate() + 1);
+    range.lt = exclusiveEnd;
   }
+  return range;
+}
+
+export async function listAuditLogs(filter: AuditFilter): Promise<AuditListResult> {
+  await requireAdmin();
+  const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
+
+  const where = buildAuditWhere(filter);
 
   const items = await prisma.auditLog.findMany({
     where,

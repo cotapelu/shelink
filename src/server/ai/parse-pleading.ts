@@ -102,6 +102,67 @@ function mergeResults(results: ParsedPleading[]): ParsedPleading {
   };
 }
 
+/** OCR một ảnh đơn qua model vision. */
+async function parseImageBuffer(buf: Buffer, mimeType: string): Promise<ParsedPleading> {
+  const dataUrl = `data:${mimeType};base64,${buf.toString("base64")}`;
+  const { content } = await aiVision({
+    image: { dataUrl },
+    prompt: SYSTEM_PROMPT,
+    maxTokens: 1500
+  });
+  return normalizeResult(extractJson<ParsedPleading>(content));
+}
+
+/** PDF: ưu tiên lớp văn bản (rẻ); rỗng thì render 3 trang đầu và OCR từng trang. */
+async function parsePdfBuffer(buf: Buffer): Promise<ParsedPleading> {
+  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  const { text } = await extractText(pdf, { mergePages: true });
+  const cleaned = (Array.isArray(text) ? text.join("\n") : text).trim();
+
+  if (cleaned && cleaned.length >= 20) {
+    return parsePdfText(cleaned);
+  }
+  return ocrPdfPages(buf, pdf);
+}
+
+async function parsePdfText(cleaned: string): Promise<ParsedPleading> {
+  const { content } = await aiChat({
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: `Dưới đây là toàn văn đơn khởi kiện / đơn yêu cầu:\n\n${cleaned.slice(0, 12000)}` }
+    ],
+    maxTokens: 1500
+  });
+  return normalizeResult(extractJson<ParsedPleading>(content));
+}
+
+async function ocrPdfPages(buf: Buffer, pdf: { numPages: number }): Promise<ParsedPleading> {
+  // v0.27: lớp văn bản rỗng (PDF scan) → render 3 trang đầu ra PNG, nhận diện vision từng trang rồi gộp
+  const pagesToRender = Math.min(pdf.numPages, 3);
+  const canvasImport = () => import("@napi-rs/canvas") as Promise<any>;
+  const pageResults: ParsedPleading[] = [];
+
+  for (let i = 1; i <= pagesToRender; i++) {
+    const arrayBuf = await renderPageAsImage(new Uint8Array(buf), i, {
+      canvasImport,
+      scale: 2.0
+    });
+    const dataUrl = `data:image/png;base64,${Buffer.from(arrayBuf).toString("base64")}`;
+    const { content } = await aiVision({
+      image: { dataUrl },
+      prompt: `${SYSTEM_PROMPT}\n\n(Đây là trang ${i}/${pagesToRender} của bản scan đơn khởi kiện / đơn yêu cầu)`,
+      maxTokens: 1500
+    });
+    const parsed = extractJson<ParsedPleading>(content);
+    if (parsed) pageResults.push(normalizeResult(parsed));
+  }
+
+  if (pageResults.length === 0) {
+    throw new Error("Nhận diện PDF bản scan thất bại, hãy gửi ảnh hoặc kiểm tra tệp");
+  }
+  return mergeResults(pageResults);
+}
+
 export async function parsePleading(form: FormData): Promise<ParsedPleading> {
   await requireSession();
   const file = form.get("file");
@@ -117,57 +178,8 @@ export async function parsePleading(form: FormData): Promise<ParsedPleading> {
   const buf = Buffer.from(await file.arrayBuffer());
 
   try {
-    if (isImage) {
-      const dataUrl = `data:${file.type};base64,${buf.toString("base64")}`;
-      const { content } = await aiVision({
-        image: { dataUrl },
-        prompt: SYSTEM_PROMPT,
-        maxTokens: 1500
-      });
-      return normalizeResult(extractJson<ParsedPleading>(content));
-    }
-
-    // PDF: thử trích lớp văn bản trước (chi phí thấp)
-    const pdf = await getDocumentProxy(new Uint8Array(buf));
-    const { text } = await extractText(pdf, { mergePages: true });
-    const cleaned = (Array.isArray(text) ? text.join("\n") : text).trim();
-
-    if (cleaned && cleaned.length >= 20) {
-      const { content } = await aiChat({
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: `Dưới đây là toàn văn đơn khởi kiện / đơn yêu cầu:\n\n${cleaned.slice(0, 12000)}` }
-        ],
-        maxTokens: 1500
-      });
-      return normalizeResult(extractJson<ParsedPleading>(content));
-    }
-
-    // v0.27: lớp văn bản rỗng (PDF scan) → render 3 trang đầu ra PNG, nhận diện vision từng trang rồi gộp
-    const totalPages = pdf.numPages;
-    const pagesToRender = Math.min(totalPages, 3);
-    const canvasImport = () => import("@napi-rs/canvas") as Promise<any>;
-    const pageResults: ParsedPleading[] = [];
-
-    for (let i = 1; i <= pagesToRender; i++) {
-      const arrayBuf = await renderPageAsImage(new Uint8Array(buf), i, {
-        canvasImport,
-        scale: 2.0
-      });
-      const dataUrl = `data:image/png;base64,${Buffer.from(arrayBuf).toString("base64")}`;
-      const { content } = await aiVision({
-        image: { dataUrl },
-        prompt: `${SYSTEM_PROMPT}\n\n(Đây là trang ${i}/${pagesToRender} của bản scan đơn khởi kiện / đơn yêu cầu)`,
-        maxTokens: 1500
-      });
-      const parsed = extractJson<ParsedPleading>(content);
-      if (parsed) pageResults.push(normalizeResult(parsed));
-    }
-
-    if (pageResults.length === 0) {
-      throw new Error("Nhận diện PDF bản scan thất bại, hãy gửi ảnh hoặc kiểm tra tệp");
-    }
-    return mergeResults(pageResults);
+    if (isImage) return await parseImageBuffer(buf, file.type);
+    return await parsePdfBuffer(buf);
   } catch (err) {
     if (err instanceof AiNotConfiguredError) throw err;
     throw new Error(err instanceof Error ? err.message : "Nhận diện OCR thất bại");

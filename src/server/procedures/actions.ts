@@ -20,6 +20,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth/session";
 import { audit } from "@/server/audit";
@@ -45,6 +46,29 @@ function emptyToNull<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
+function buildProcedureCreateData(
+  data: ProcedureCreateInput,
+  order: number
+): Prisma.MatterProcedureUncheckedCreateInput {
+  const blankToNull = (v?: string | null) => v || null;
+  return {
+    matterId: data.matterId,
+    type: data.type,
+    customLabel: blankToNull(data.customLabel),
+    engagement: data.engagement,
+    order,
+    caseNumber: blankToNull(data.caseNumber),
+    jurisdiction: blankToNull(data.jurisdiction),
+    handlingAgency: blankToNull(data.handlingAgency),
+    panel: blankToNull(data.panel),
+    handler: blankToNull(data.handler),
+    acceptedAt: data.acceptedAt,
+    leadLawyerId: data.isExternalLead ? null : data.leadLawyerId || null,
+    isExternalLead: data.isExternalLead,
+    status: data.engagement === "INFORMATIONAL" ? "CONCLUDED" : "IN_PROGRESS"
+  };
+}
+
 // ============ Procedure ============
 
 export async function addProcedure(input: ProcedureCreateInput) {
@@ -60,22 +84,7 @@ export async function addProcedure(input: ProcedureCreateInput) {
   });
 
   const created = await prisma.matterProcedure.create({
-    data: {
-      matterId: data.matterId,
-      type: data.type,
-      customLabel: data.customLabel || null,
-      engagement: data.engagement,
-      order: (lastOrder?.order ?? 0) + 1,
-      caseNumber: data.caseNumber || null,
-      jurisdiction: data.jurisdiction || null,
-      handlingAgency: data.handlingAgency || null,
-      panel: data.panel || null,
-      handler: data.handler || null,
-      acceptedAt: data.acceptedAt,
-      leadLawyerId: data.isExternalLead ? null : (data.leadLawyerId || null),
-      isExternalLead: data.isExternalLead,
-      status: data.engagement === "INFORMATIONAL" ? "CONCLUDED" : "IN_PROGRESS"
-    }
+    data: buildProcedureCreateData(data, (lastOrder?.order ?? 0) + 1)
   });
 
   await prisma.timelineEvent.create({

@@ -123,7 +123,6 @@ export async function listScheduleItems(params: {
     [] as any
   ]);
 
-  const items: ScheduleItem[] = [];
   const clientNameOf = (matter: {
     primaryClient: { name: string } | null;
     clientLinks: { isPrimary: boolean; client: { name: string } }[];
@@ -138,47 +137,81 @@ export async function listScheduleItems(params: {
     title: matter.title
   });
 
-  for (const h of hearings) {
-    const matter = h.procedure.matter;
-    items.push({
-      id: `h-${h.id}`,
-      type: "hearing",
-      title: h.title,
-      occurredAt: h.startsAt,
-      matter: matterBrief(matter),
-      clientName: clientNameOf(matter),
-      procedureLabel: h.procedure.customLabel ?? h.procedure.type
-    });
-  }
-  for (const d of deadlines) {
-    const matter = d.procedure.matter;
-    items.push({
-      id: `d-${d.id}`,
-      type: "deadline",
-      title: d.title,
-      occurredAt: d.dueAt,
-      matter: matterBrief(matter),
-      clientName: clientNameOf(matter),
-      procedureLabel: d.procedure.customLabel ?? d.procedure.type,
-      completed: d.completed,
-      remindDays: d.remindDays,
-      category: d.category
-    });
-  }
-  for (const t of tasks) {
-    if (!t.dueDate) continue;
-    items.push({
-      id: `t-${t.id}`,
-      type: "task",
-      title: t.title,
-      occurredAt: t.dueDate,
-      matter: matterBrief(t.matter),
-      clientName: clientNameOf(t.matter),
-      completed: t.completed,
-      description: t.description,
-      priority: t.priority
-    });
-  }
+  const items: ScheduleItem[] = [
+    ...hearings.map((h) => hearingItem(h, matterBrief, clientNameOf)),
+    ...deadlines.map((d) => deadlineItem(d, matterBrief, clientNameOf)),
+    ...(tasks as Parameters<typeof taskItem>[0][]).filter((t) => t.dueDate).map((t) => taskItem(t, matterBrief, clientNameOf))
+  ];
   items.sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime());
   return items;
+}
+
+type MatterBrief = { id: string; internalCode: string; title: string };
+type BriefFn = (m: MatterBrief) => MatterBrief;
+type ClientNameFn = (matter: {
+  primaryClient: { name: string } | null;
+  clientLinks: { isPrimary: boolean; client: { name: string } }[];
+}) => string | null;
+
+type MatterShape = {
+  id: string;
+  internalCode: string;
+  title: string;
+  primaryClient: { name: string } | null;
+  clientLinks: { isPrimary: boolean; client: { name: string } }[];
+};
+
+function hearingItem(
+  h: { id: string; title: string; startsAt: Date; procedure: { customLabel: string | null; type: string; matter: MatterShape } },
+  brief: BriefFn,
+  clientNameOf: ClientNameFn
+) {
+  const matter = h.procedure.matter;
+  return {
+    id: `h-${h.id}`,
+    type: "hearing" as const,
+    title: h.title,
+    occurredAt: h.startsAt,
+    matter: brief(matter),
+    clientName: clientNameOf(matter),
+    procedureLabel: h.procedure.customLabel ?? h.procedure.type
+  };
+}
+
+function deadlineItem(
+  d: { id: string; title: string; dueAt: Date; completed: boolean; remindDays: number; category: string; procedure: { customLabel: string | null; type: string; matter: MatterShape } },
+  brief: BriefFn,
+  clientNameOf: ClientNameFn
+) {
+  const matter = d.procedure.matter;
+  return {
+    id: `d-${d.id}`,
+    type: "deadline" as const,
+    title: d.title,
+    occurredAt: d.dueAt,
+    matter: brief(matter),
+    clientName: clientNameOf(matter),
+    procedureLabel: d.procedure.customLabel ?? d.procedure.type,
+    completed: d.completed,
+    remindDays: d.remindDays,
+    category: d.category
+  };
+}
+
+function taskItem(
+  t: { id: string; title: string; dueDate: Date | null; completed: boolean; description: string | null; priority: number; matter: MatterShape },
+  brief: BriefFn,
+  clientNameOf: ClientNameFn
+) {
+  return {
+    id: `t-${t.id}`,
+    type: "task" as const,
+    title: t.title,
+    occurredAt: t.dueDate as Date,
+    matter: brief(t.matter),
+    clientName: clientNameOf(t.matter),
+    completed: t.completed,
+    description: t.description,
+    priority: t.priority
+  };
 }

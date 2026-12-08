@@ -112,38 +112,49 @@ async function assertCanAccessExpressRecord(userId: string, id: string) {
 // Tạo + tra cứu lần đầu
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+function resolveCompanyCode(input: string | undefined, trackingNo: string): string | null {
+  const trimmed = input?.trim() || null;
+  return trimmed || detectCompany(trackingNo);
+}
+
+/** Validate vụ án liên kết (nếu có) + quyền thao tác. */
+async function assertMatterLinkable(matterId: string | null | undefined, userId: string) {
+  if (!matterId) return;
+  const m = await prisma.matter.findUnique({
+    where: { id: matterId },
+    select: { id: true }
+  });
+  if (!m) throw new Error("Vụ án liên kết không tồn tại");
+  await assertCanAssociateMatter(userId, matterId);
+  await assertMatterWritable(matterId);
+}
+
+/** Tra cứu lần đầu, lỗi không chặn tạo bản ghi. */
+async function firstLookupSafe(
+  trackingNo: string,
+  companyCode: string | null
+): Promise<{ lastState: string | null; tracesJson?: Prisma.InputJsonValue; lastUpdateAt: Date | null }> {
+  if (!companyCode) return { lastState: null, lastUpdateAt: null };
+  try {
+    const r = await trackExpress({ trackingNo, companyCode });
+    return {
+      lastState: r.state,
+      tracesJson: r.traces as unknown as Prisma.InputJsonValue,
+      lastUpdateAt: new Date()
+    };
+  } catch {
+    // Im lặng: người dùng có thể tự làm mới sau
+    return { lastState: null, lastUpdateAt: null };
+  }
+}
+
 export async function createExpress(input: z.infer<typeof expressCreateSchema>) {
   const session = await requireSession();
   const data = expressCreateSchema.parse(input);
 
-  // Tự nhận diện hãng (nếu chưa chỉ định)
-  let companyCode = data.companyCode?.trim() || null;
-  if (!companyCode) companyCode = detectCompany(data.trackingNo);
-
-  if (data.matterId) {
-    const m = await prisma.matter.findUnique({
-      where: { id: data.matterId },
-      select: { id: true }
-    });
-    if (!m) throw new Error("Vụ án liên kết không tồn tại");
-    await assertCanAssociateMatter(session.user.id, data.matterId);
-    await assertMatterWritable(data.matterId);
-  }
-
-  // Thử tra cứu một lần (lỗi không chặn)
-  let lastState: string | null = null;
-  let tracesJson: Prisma.InputJsonValue | undefined = undefined;
-  let lastUpdateAt: Date | null = null;
-  try {
-    if (companyCode) {
-      const r = await trackExpress({ trackingNo: data.trackingNo, companyCode });
-      lastState = r.state;
-      tracesJson = r.traces as unknown as Prisma.InputJsonValue;
-      lastUpdateAt = new Date();
-    }
-  } catch {
-    // Im lặng: người dùng có thể tự làm mới sau
-  }
+  const companyCode = resolveCompanyCode(data.companyCode, data.trackingNo);
+  await assertMatterLinkable(data.matterId, session.user.id);
+  const firstLookup = await firstLookupSafe(data.trackingNo, companyCode);
 
   const created = await prisma.expressTracking.create({
     data: {
@@ -154,9 +165,9 @@ export async function createExpress(input: z.infer<typeof expressCreateSchema>) 
       purpose: data.purpose.trim(),
       recipient: data.recipient?.trim() || null,
       recipientPhone: data.recipientPhone?.trim() || null,
-      lastState,
-      tracesJson,
-      lastUpdateAt,
+      lastState: firstLookup.lastState,
+      tracesJson: firstLookup.tracesJson,
+      lastUpdateAt: firstLookup.lastUpdateAt,
       createdById: session.user.id
     },
     select: { id: true, matterId: true }
@@ -172,7 +183,7 @@ export async function createExpress(input: z.infer<typeof expressCreateSchema>) 
 
   revalidatePath("/express");
   if (created.matterId) revalidatePath(`/matters/${created.matterId}`);
-  return { ok: true, id: created.id, firstState: lastState };
+  return { ok: true, id: created.id, firstState: firstLookup.lastState };
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

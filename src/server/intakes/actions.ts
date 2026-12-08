@@ -47,20 +47,27 @@ import * as conversion from "./conversion-helpers";
 // ============================================
 
 // --- Client creation builders ---
+const txt = (v?: string | null): string | null => {
+  const t = (v ?? "").trim();
+  return t ? t : null;
+};
+
 function buildClientCreateInput(name: string, data: IntakeCreateInput): Prisma.ClientCreateInput {
+  const contactName = txt(data.contactName);
+  const contactPhone = txt(data.contactPhone);
   return {
     name,
     type: data.clientType ?? "INDIVIDUAL",
-    idNumber: data.clientIdNumber || null,
-    address: data.clientAddress || null,
-    legalRep: data.clientLegalRep || null,
-    phone: data.contactPhone || null,
+    idNumber: txt(data.clientIdNumber),
+    address: txt(data.clientAddress),
+    legalRep: txt(data.clientLegalRep),
+    phone: contactPhone,
     contacts:
-      data.contactName?.trim() || data.contactPhone?.trim()
+      contactName || contactPhone
         ? {
             create: {
-              name: (data.contactName || name).trim(),
-              phone: data.contactPhone?.trim() || null,
+              name: contactName ?? name,
+              phone: contactPhone,
               isPrimary: true
             }
           }
@@ -369,44 +376,69 @@ async function postIntakeProcesses(
  * @throws {ZodError} - if input validation fails
  * @access Requires authenticated session
  */
+function buildStatusWhere(query: IntakeListQuery): Prisma.IntakeWhereInput {
+  if (query.statusIn?.length) return { status: { in: query.statusIn } };
+  return query.status ? { status: query.status } : {};
+}
+
+function buildIntakeOrderBy(query: IntakeListQuery): Prisma.IntakeOrderByWithRelationInput[] {
+  return query.sortBy === "claimAmount"
+    ? [{ claimAmount: query.sortDir }, { receivedAt: "desc" }]
+    : [{ receivedAt: query.sortDir }];
+}
+
+function buildIntakeListWhere(
+  query: IntakeListQuery,
+  userId: string,
+  role: string
+): Prisma.IntakeWhereInput {
+  const whereParts: Prisma.IntakeWhereInput[] = [
+    intakeVisibilityFilter(userId, role),
+    buildStatusWhere(query)
+  ];
+  if (query.category) whereParts.push({ category: query.category });
+  const range = buildDateRange(query.receivedAtFrom, query.receivedAtTo);
+  if (range) whereParts.push({ receivedAt: range });
+  if (query.search) {
+    whereParts.push(buildSearchWhere(query.search));
+  }
+  return { AND: whereParts };
+}
+
+function buildDateRange(from?: Date, to?: Date): Prisma.DateTimeFilter | null {
+  if (!from && !to) return null;
+  return { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+}
+
+function buildSearchWhere(search: string): Prisma.IntakeWhereInput {
+  return {
+    OR: [
+      { title: { contains: search, mode: "insensitive" } },
+      { description: { contains: search, mode: "insensitive" } },
+      { client: { name: { contains: search, mode: "insensitive" } } }
+    ]
+  };
+}
+
+const INTAKE_LIST_INCLUDE = {
+  client: { select: { id: true, name: true, type: true } },
+  cause: { select: { id: true, name: true } },
+  conflictChecks: {
+    orderBy: { checkedAt: "desc" },
+    take: 1,
+    select: { id: true, conclusion: true, hits: { select: { severity: true } } }
+  },
+  parties: { where: { role: "OPPOSING_PARTY" }, select: { name: true } },
+  matter: { select: { id: true, internalCode: true } },
+  ownerUser: { select: { id: true, name: true } }
+} satisfies Prisma.IntakeInclude;
+
 export const listIntakes = withMetrics('listIntakes', async function listIntakes(input: Partial<IntakeListQuery> = {}) {
   const session = await requireSession();
   const query = intakeListQuerySchema.parse(input);
 
-  const statusWhere: Prisma.IntakeWhereInput = query.statusIn?.length
-    ? { status: { in: query.statusIn } }
-    : query.status
-      ? { status: query.status }
-      : {};
-
-  const orderBy: Prisma.IntakeOrderByWithRelationInput[] =
-    query.sortBy === "claimAmount"
-      ? [{ claimAmount: query.sortDir }, { receivedAt: "desc" }]
-      : [{ receivedAt: query.sortDir }];
-
-  const whereParts: Prisma.IntakeWhereInput[] = [
-    intakeVisibilityFilter(session.user.id, session.user.role),
-    statusWhere
-  ];
-  if (query.category) whereParts.push({ category: query.category });
-  if (query.receivedAtFrom || query.receivedAtTo) {
-    whereParts.push({
-      receivedAt: {
-        ...(query.receivedAtFrom ? { gte: query.receivedAtFrom } : {}),
-        ...(query.receivedAtTo ? { lte: query.receivedAtTo } : {})
-      }
-    });
-  }
-  if (query.search) {
-    whereParts.push({
-      OR: [
-        { title: { contains: query.search, mode: "insensitive" } },
-        { description: { contains: query.search, mode: "insensitive" } },
-        { client: { name: { contains: query.search, mode: "insensitive" } } }
-      ]
-    });
-  }
-  const where: Prisma.IntakeWhereInput = { AND: whereParts };
+  const where = buildIntakeListWhere(query, session.user.id, session.user.role);
+  const orderBy = buildIntakeOrderBy(query);
 
   const [items, total] = await Promise.all([
     prisma.intake.findMany({
@@ -414,18 +446,7 @@ export const listIntakes = withMetrics('listIntakes', async function listIntakes
       orderBy,
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
-      include: {
-        client: { select: { id: true, name: true, type: true } },
-        cause: { select: { id: true, name: true } },
-        conflictChecks: {
-          orderBy: { checkedAt: "desc" },
-          take: 1,
-          select: { id: true, conclusion: true, hits: { select: { severity: true } } }
-        },
-        parties: { where: { role: "OPPOSING_PARTY" }, select: { name: true } },
-        matter: { select: { id: true, internalCode: true } },
-        ownerUser: { select: { id: true, name: true } }
-      }
+      include: INTAKE_LIST_INCLUDE
     }),
     prisma.intake.count({ where })
   ]);

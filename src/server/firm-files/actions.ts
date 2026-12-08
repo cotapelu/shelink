@@ -171,6 +171,38 @@ export async function getFirmFileVersionHistory(input: { id: string }) {
   return chain;
 }
 
+/** Validate tệp upload + tên hiển thị. */
+function assertValidUpload(file: FormDataEntryValue | null, name: FormDataEntryValue | null): asserts file is File {
+  if (!(file instanceof File)) throw new Error("Thiếu tệp");
+  if (file.size === 0) throw new Error("Tệp rỗng");
+  if (file.size > FIRM_FILE_MAX_BYTES)
+    throw new Error(`File vượt quá ${Math.round(FIRM_FILE_MAX_BYTES / 1024 / 1024)}MB`);
+  if (typeof name !== "string" || !name.trim()) throw new Error("Tên bắt buộc");
+}
+
+function parseSupersedesId(raw: FormDataEntryValue | null): string | null {
+  return typeof raw === "string" && raw ? raw : null;
+}
+
+/** Kiểm tra hợp lệ của việc thay thế bản cũ trước khi upload. */
+async function assertSupersedesTarget(supersedesId: string | null) {
+  if (!supersedesId) return;
+  const old = await prisma.firmFile.findUnique({
+    where: { id: supersedesId },
+    select: { id: true, supersededById: true, archivedAt: true }
+  });
+  if (!old) throw new Error("Phiên bản cũ cần thay thế không tồn tại");
+  if (old.supersededById) throw new Error("Phiên bản cũ này đã được phiên bản khác thay thế");
+  if (old.archivedAt) throw new Error("Phiên bản cũ đã bị xóa, không thể thay thế");
+}
+
+/** Tên lưu trữ: ưu tiên extension trong tên gốc, nếu không có thì suy từ mimeType. */
+function resolveFileName(trimmedName: string, originalName: string, mimeType: string): string {
+  if (/\.[A-Za-z0-9]{1,5}$/.test(trimmedName)) return trimmedName;
+  const m = originalName.match(/\.[A-Za-z0-9]{1,5}$/);
+  return m ? trimmedName + m[0] : ensureExt(trimmedName, mimeType || null);
+}
+
 export async function uploadFirmFile(formData: FormData): Promise<{
   ok: true;
   id: string;
@@ -183,41 +215,18 @@ export async function uploadFirmFile(formData: FormData): Promise<{
   const description = formData.get("description");
   const category = parseCategory(formData.get("category"));
   const tags = parseTags(formData.get("tags"));
-  const supersedesRaw = formData.get("supersedesId");
+  const supersedesId = parseSupersedesId(formData.get("supersedesId"));
 
-  if (!(file instanceof File)) throw new Error("Thiếu tệp");
-  if (file.size === 0) throw new Error("Tệp rỗng");
-  if (file.size > FIRM_FILE_MAX_BYTES)
-    throw new Error(`File vượt quá ${Math.round(FIRM_FILE_MAX_BYTES / 1024 / 1024)}MB`);
-  if (typeof name !== "string" || !name.trim()) throw new Error("Tên bắt buộc");
-
-  const supersedesId =
-    typeof supersedesRaw === "string" && supersedesRaw ? supersedesRaw : null;
-
-  // Tính hợp lệ của việc thay thế bản cũ
-  if (supersedesId) {
-    const old = await prisma.firmFile.findUnique({
-      where: { id: supersedesId },
-      select: { id: true, supersededById: true, archivedAt: true }
-    });
-    if (!old) throw new Error("Phiên bản cũ cần thay thế không tồn tại");
-    if (old.supersededById) throw new Error("Phiên bản cũ này đã được phiên bản khác thay thế");
-    if (old.archivedAt) throw new Error("Phiên bản cũ đã bị xóa, không thể thay thế");
-  }
+  assertValidUpload(file, name);
+  await assertSupersedesTarget(supersedesId);
 
   const buf = Buffer.from(await file.arrayBuffer());
   const path = await storage.writeFile("firm-files", buf);
   const hash = sha256(buf);
 
   // Người dùng nhập tên có thể không có extension (ví dụ "Nhân viên handbook v2.4"), khi download trình duyệt cần extension để nhận diện.
-  // Ưu tiên lấy extension từ tên file gốc, nếu không có thì suy ra từ mimeType.
-  const trimmedName = name.trim().slice(0, 200);
-  const userHasExt = /\.[A-Za-z0-9]{1,5}$/.test(trimmedName);
-  let nameWithFileExt = trimmedName;
-  if (!userHasExt) {
-    const m = file.name.match(/\.[A-Za-z0-9]{1,5}$/);
-    nameWithFileExt = m ? trimmedName + m[0] : ensureExt(trimmedName, file.type || null);
-  }
+  const trimmedName = (name as string).trim().slice(0, 200);
+  const nameWithFileExt = resolveFileName(trimmedName, file.name, file.type);
 
   const created = await prisma.$transaction(async (tx) => {
     const doc = await tx.firmFile.create({

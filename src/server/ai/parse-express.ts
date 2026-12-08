@@ -43,14 +43,18 @@ Quy tắc:
 - companyCode giữ tên hãng tiếng Trung (hợp đồng API bên ngoài, không dịch)
 - Chỉ JSON, không giải thích`;
 
-export async function parseExpressLabel(form: FormData): Promise<ParsedExpressLabel> {
-  await requireSession();
-  const file = form.get("file");
+function assertExpressFile(file: FormDataEntryValue | null): asserts file is File {
   if (!(file instanceof File)) throw new Error("Thiếu tệp");
   if (!SUPPORTED.has(file.type)) {
     throw new Error(`Chỉ hỗ trợ định dạng ảnh (JPG/PNG/WebP), hiện ${file.type || "không rõ"}`);
   }
   if (file.size > 10 * 1024 * 1024) throw new Error("Tệp vượt quá 10MB");
+}
+
+export async function parseExpressLabel(form: FormData): Promise<ParsedExpressLabel> {
+  await requireSession();
+  const file = form.get("file");
+  assertExpressFile(file);
 
   const buf = Buffer.from(await file.arrayBuffer());
   const dataUrl = `data:${file.type};base64,${buf.toString("base64")}`;

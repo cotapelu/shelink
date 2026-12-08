@@ -281,20 +281,20 @@ function pickStat(
   };
 }
 
+const RISK_RULES: Array<{ level: EnterpriseRiskLevel; keys: string[] }> = [
+  // HIGH: Judgment debtor (strongest signal of refusal to comply)
+  { level: "HIGH", keys: ["失信被执行人"] },
+  // MEDIUM: Executed person / equity freeze / serious violation
+  { level: "MEDIUM", keys: ["被执行人", "股权冻结", "严重违法"] },
+  // LOW: Only business abnormality (often non-credit issues like annual filing/address)
+  { level: "LOW", keys: ["经营异常"] }
+];
+
 function computeRiskLevel(coreRisks: EnterpriseStat[]): EnterpriseRiskLevel {
   const m = new Map(coreRisks.map((s) => [s.category, s.total]));
-  // HIGH: Judgment debtor (strongest signal of refusal to comply)
-  if ((m.get("失信被执行人") ?? 0) > 0) return "HIGH";
-  // MEDIUM: Executed person / equity freeze / serious violation - existing enforcement or major violation
-  if (
-    (m.get("被执行人") ?? 0) > 0 ||
-    (m.get("股权冻结") ?? 0) > 0 ||
-    (m.get("严重违法") ?? 0) > 0
-  ) {
-    return "MEDIUM";
+  for (const rule of RISK_RULES) {
+    if (rule.keys.some((k) => (m.get(k) ?? 0) > 0)) return rule.level;
   }
-  // LOW: Only business abnormality (often non-credit issues like annual filing/address)
-  if ((m.get("经营异常") ?? 0) > 0) return "LOW";
   return "NONE";
 }
 
@@ -313,30 +313,9 @@ export async function getEnterpriseSummary(
   const s = resolved ?? (await getYuandianSettings());
   if (!s.configured) throw new YuandianNotConfiguredError();
 
-  const params = new URLSearchParams();
-  if (identifier.id) params.set("id", identifier.id);
-  if (identifier.socialCode) params.set("tyshxydm", identifier.socialCode);
-  const url = `${s.baseUrl.replace(/\/$/, "")}/rh_enterpriseAggregationSummary?${params.toString()}`;
+  const url = buildSummaryUrl(s.baseUrl, identifier);
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60_000);
-  let json: {
-    status?: string;
-    code?: number;
-    message?: string;
-    data?: Record<string, unknown> | null;
-  };
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: { "X-API-Key": s.apiKey, Accept: "application/json" },
-      signal: ctrl.signal
-    });
-    if (!res.ok) throw new YuandianApiError(`HTTP ${res.status}`, res.status);
-    json = await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
+  const json = await fetchEnterpriseSummaryJson(url, s.apiKey);
 
   if (json.status !== "success") {
     throw new YuandianApiError(
@@ -346,23 +325,53 @@ export async function getEnterpriseSummary(
   }
   if (!json.data) return null;
 
-  const d = json.data;
-  const coreRisks = CORE_RISK_KEYS.map((k) => pickStat(d, k)).filter(
-    (x): x is EnterpriseStat => !!x
-  );
-  const litigation = LITIGATION_KEYS.map((k) => pickStat(d, k)).filter(
-    (x): x is EnterpriseStat => !!x
-  );
-  const auxiliary = AUXILIARY_KEYS.map((k) => pickStat(d, k)).filter(
-    (x): x is EnterpriseStat => !!x
-  );
+  return buildSummary(json.data, identifier);
+}
+
+function buildSummaryUrl(baseUrl: string, identifier: { id?: string; socialCode?: string }): string {
+  const params = new URLSearchParams();
+  if (identifier.id) params.set("id", identifier.id);
+  if (identifier.socialCode) params.set("tyshxydm", identifier.socialCode);
+  return `${baseUrl.replace(/\/$/, "")}/rh_enterpriseAggregationSummary?${params.toString()}`;
+}
+
+function buildSummary(
+  d: Record<string, unknown>,
+  identifier: { id?: string; socialCode?: string }
+): EnterpriseSummary {
+  const pickGroup = (keys: readonly string[]) =>
+    keys.map((k) => pickStat(d, k)).filter((x): x is EnterpriseStat => !!x);
+  const coreRisks = pickGroup(CORE_RISK_KEYS);
 
   return {
     id: typeof d.id === "string" ? d.id : (identifier.id ?? ""),
     name: typeof d.name === "string" ? d.name : "",
     coreRisks,
-    litigation,
-    auxiliary,
+    litigation: pickGroup(LITIGATION_KEYS),
+    auxiliary: pickGroup(AUXILIARY_KEYS),
     level: computeRiskLevel(coreRisks)
   };
+}
+
+type AggregationResponse = {
+  status?: string;
+  code?: number;
+  message?: string;
+  data?: Record<string, unknown> | null;
+};
+
+async function fetchEnterpriseSummaryJson(url: string, apiKey: string): Promise<AggregationResponse> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: { "X-API-Key": apiKey, Accept: "application/json" },
+      signal: ctrl.signal
+    });
+    if (!res.ok) throw new YuandianApiError(`HTTP ${res.status}`, res.status);
+    return (await res.json()) as AggregationResponse;
+  } finally {
+    clearTimeout(timer);
+  }
 }
